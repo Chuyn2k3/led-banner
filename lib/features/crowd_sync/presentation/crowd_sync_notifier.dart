@@ -166,10 +166,12 @@ class CrowdSyncNotifier extends Notifier<CrowdSyncState> {
   int _advertiseToken = 0;
   int _qrScanToken = 0;
   bool _isDisposed = false;
+  bool _isQrDisplayPaused = false;
 
   @override
   CrowdSyncState build() {
     _isDisposed = false;
+    _isQrDisplayPaused = false;
     final gateway = _gateway = ref.read(p2pSyncGatewayProvider);
     final qrScanner = _qrScanner = ref.read(qrScannerGatewayProvider);
     _readMonoMs = ref.read(monotonicClockMsProvider);
@@ -193,6 +195,7 @@ class CrowdSyncNotifier extends Notifier<CrowdSyncState> {
       )
       ..onDispose(() {
         _isDisposed = true;
+        _isQrDisplayPaused = false;
         _sessionEpoch++;
         _advertiseToken++;
         _qrScanToken++;
@@ -773,10 +776,39 @@ class CrowdSyncNotifier extends Notifier<CrowdSyncState> {
     }
   }
 
+  // ignore: avoid_positional_boolean_parameters, matches specified public API signature
+  void setQrDisplayPaused(bool paused) {
+    if (_isDisposed || _isQrDisplayPaused == paused) return;
+    _isQrDisplayPaused = paused;
+    if (paused) {
+      _cancelQrRefreshTimer();
+      return;
+    }
+    final hostConfig = _activeHostConfig;
+    if (state.role == CrowdSyncRole.host && hostConfig != null) {
+      final nextPayload = _encodeHostPayload(
+        config: hostConfig,
+        roomCode: state.roomCode,
+        totalSlots: state.totalSlots,
+        sessionStartHostMs: state.sessionStartHostMs,
+        hostNowMs: _readMonoMs(),
+      );
+      if (nextPayload != state.currentQrPayload) {
+        state = state.copyWith(currentQrPayload: nextPayload);
+      }
+      _startQrRefreshTimer(_sessionEpoch);
+    }
+  }
+
   void _startQrRefreshTimer(int epoch) {
     _qrRefreshTimer?.cancel();
+    if (_isQrDisplayPaused) {
+      _qrRefreshTimer = null;
+      return;
+    }
     _qrRefreshTimer = Timer.periodic(_qrRefreshInterval, (_) {
       if (_isDisposed ||
+          _isQrDisplayPaused ||
           _sessionEpoch != epoch ||
           state.role != CrowdSyncRole.host) {
         return;

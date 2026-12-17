@@ -37,6 +37,11 @@ void main() {
     texture(uGlyphTex, fract(texUv - vec2(0.0, stepUv.y))).a
   ) * 0.25;
 
+  if (center < 0.004 && halo < 0.004) {
+    fragColor = vec4(uBgColor.rgb, 1.0);
+    return;
+  }
+
   float t = clamp(pos.x / max(1.0, uResolution.x), 0.0, 1.0);
   vec3 gasColor = mix(uPrimaryColor.rgb, uSecondaryColor.rgb, t * 0.5);
   vec3 hotCore = vec3(1.0) * smoothstep(0.45, 0.9, center);

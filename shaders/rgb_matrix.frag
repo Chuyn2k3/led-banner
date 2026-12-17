@@ -32,15 +32,21 @@ void main() {
   );
 
   float mask = texture(uGlyphTex, texUv).a;
+  if (mask < 0.004) {
+    fragColor = vec4(uBgColor.rgb, 1.0);
+    return;
+  }
+
   float gradT = clamp(pos.x / max(1.0, uResolution.x), 0.0, 1.0);
   vec3 ledTint = mix(uPrimaryColor.rgb, uSecondaryColor.rgb, gradT * 0.35);
 
-  float dist = length(cellLocal);
+  float distSq = dot(cellLocal, cellLocal);
+  float dist = sqrt(distSq);
   float diodeCore = smoothstep(0.42, 0.24, dist);
-  float bloom = exp(-dist * dist * 7.5) * (0.45 + 0.55 * uBeatLevel);
-  float unlit = smoothstep(0.40, 0.32, dist) * 0.035;
+  float g = max(0.0, 1.0 - distSq * 4.0);
+  float bloom = g * g * g * (0.45 + 0.55 * uBeatLevel);
 
   vec3 litColor = ledTint * (diodeCore + bloom) * (1.0 + 0.35 * uBeatLevel);
-  vec3 baseColor = uBgColor.rgb + vec3(unlit) + uExtraParam * 0.0;
+  vec3 baseColor = uBgColor.rgb + uExtraParam * 0.0;
   fragColor = vec4(mix(baseColor, litColor, mask), 1.0);
 }

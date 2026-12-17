@@ -17,6 +17,7 @@ class OpticalLedView extends StatefulWidget {
     this.shaderBundle,
     this.beatLevel = 0.0,
     this.syncTiming,
+    this.isPaused = false,
     super.key,
   });
 
@@ -24,29 +25,43 @@ class OpticalLedView extends StatefulWidget {
   final ShaderBundle? shaderBundle;
   final double beatLevel;
   final SyncScrollTiming? syncTiming;
+  final bool isPaused;
 
   @override
   State<OpticalLedView> createState() => _OpticalLedViewState();
 }
 
+final class _ScrollRepaintNotifier extends ChangeNotifier {
+  void notify() => notifyListeners();
+}
+
 class _OpticalLedViewState extends State<OpticalLedView>
     with SingleTickerProviderStateMixin {
+  static const Duration _rasterThrottleWindow = Duration(milliseconds: 40);
+
   late final Ticker _ticker;
+  final _ScrollRepaintNotifier _scrollNotifier = _ScrollRepaintNotifier();
   final Map<LedSurfaceType, ui.FragmentShader> _shaderCache = {};
+  late ResolvedMatrixMetrics _metrics;
   RasterizedGlyphStrip? _glyphStrip;
+  Timer? _rasterDebounce;
+  bool _hasPendingTextRaster = false;
   Duration _lastElapsed = Duration.zero;
   double _scrollDp = 0;
   double _cycleDp = 0;
   int _rasterEpoch = 0;
-  int _syncTick = 0;
+
+  bool get _shouldTick =>
+      !widget.isPaused &&
+      (widget.syncTiming != null ||
+          widget.config.scrollDirection != ScrollDirection.staticCenter);
 
   @override
   void initState() {
     super.initState();
+    _metrics = SmartDistanceCalculator.resolve(widget.config);
     _ticker = createTicker(_onTick);
-    if (widget.config.scrollDirection != ScrollDirection.staticCenter) {
-      unawaited(_ticker.start());
-    }
+    _syncTicker();
     unawaited(_rerasterizeIfNeeded());
   }
 
@@ -57,23 +72,59 @@ class _OpticalLedViewState extends State<OpticalLedView>
       _clearShaderCache(deferDispose: true);
     }
 
-    if (widget.config.scrollDirection == ScrollDirection.staticCenter) {
-      if (_ticker.isActive) {
-        _ticker.stop();
+    final oldMetrics = _metrics;
+    final newMetrics = widget.config == oldWidget.config
+        ? oldMetrics
+        : SmartDistanceCalculator.resolve(widget.config);
+    _metrics = newMetrics;
+
+    _syncTicker();
+
+    final styleChanged = oldMetrics.matrixRows != newMetrics.matrixRows ||
+        oldMetrics.fontWeight != newMetrics.fontWeight;
+    final textChanged = oldWidget.config.activeText != widget.config.activeText;
+    if (styleChanged) {
+      _rasterDebounce?.cancel();
+      _rasterDebounce = null;
+      _hasPendingTextRaster = false;
+      unawaited(_rerasterizeIfNeeded());
+    } else if (textChanged) {
+      _scheduleTextRasterize();
+    }
+  }
+
+  void _syncTicker() {
+    if (_shouldTick) {
+      if (!_ticker.isActive) {
         _lastElapsed = Duration.zero;
+        unawaited(_ticker.start());
+      }
+    } else if (_ticker.isActive) {
+      _ticker.stop();
+      _lastElapsed = Duration.zero;
+      if (widget.config.scrollDirection == ScrollDirection.staticCenter) {
         _scrollDp = 0;
       }
-    } else if (!_ticker.isActive) {
-      _lastElapsed = Duration.zero;
-      unawaited(_ticker.start());
     }
+  }
 
-    final oldMetrics = SmartDistanceCalculator.resolve(oldWidget.config);
-    final newMetrics = SmartDistanceCalculator.resolve(widget.config);
-    if (oldWidget.config.activeText != widget.config.activeText ||
-        oldMetrics.matrixRows != newMetrics.matrixRows ||
-        oldMetrics.fontWeight != newMetrics.fontWeight) {
+  void _scheduleTextRasterize() {
+    if (_rasterDebounce != null) {
+      _hasPendingTextRaster = true;
+      return;
+    }
+    _hasPendingTextRaster = false;
+    unawaited(_rerasterizeIfNeeded());
+    _rasterDebounce = Timer(_rasterThrottleWindow, _onRasterCooldownEnd);
+  }
+
+  void _onRasterCooldownEnd() {
+    _rasterDebounce = null;
+    if (!mounted) return;
+    if (_hasPendingTextRaster) {
+      _hasPendingTextRaster = false;
       unawaited(_rerasterizeIfNeeded());
+      _rasterDebounce = Timer(_rasterThrottleWindow, _onRasterCooldownEnd);
     }
   }
 
@@ -102,7 +153,7 @@ class _OpticalLedViewState extends State<OpticalLedView>
 
   Future<void> _rerasterizeIfNeeded() async {
     final epoch = ++_rasterEpoch;
-    final metrics = SmartDistanceCalculator.resolve(widget.config);
+    final metrics = _metrics;
     final nextStrip = await GlyphMatrixRasterizer.rasterize(
       text: widget.config.activeText,
       matrixRows: metrics.matrixRows,
@@ -126,26 +177,25 @@ class _OpticalLedViewState extends State<OpticalLedView>
         ? 0.0
         : (elapsed - _lastElapsed).inMicroseconds / 1e6;
     _lastElapsed = elapsed;
-    if (dtSec <= 0 ||
-        widget.config.scrollDirection == ScrollDirection.staticCenter) {
+    if (dtSec <= 0 || !_shouldTick) {
       return;
     }
-    final metrics = SmartDistanceCalculator.resolve(widget.config);
-    setState(() {
-      if (widget.syncTiming != null) {
-        _syncTick = (_syncTick + 1) & 0x3FFFFFFF;
-      } else {
-        _scrollDp += metrics.velocityDpPerSec * dtSec;
-        if (_cycleDp > 0 && _scrollDp >= _cycleDp) {
-          _scrollDp %= _cycleDp;
-        }
+    if (widget.syncTiming == null) {
+      _scrollDp += _metrics.velocityDpPerSec * dtSec;
+      if (_cycleDp > 0 && _scrollDp >= _cycleDp) {
+        _scrollDp %= _cycleDp;
       }
-    });
+    }
+    _scrollNotifier.notify();
   }
 
   @override
   void dispose() {
+    _rasterDebounce?.cancel();
+    _rasterDebounce = null;
+    _hasPendingTextRaster = false;
     _ticker.dispose();
+    _scrollNotifier.dispose();
     _clearShaderCache(deferDispose: false);
     _glyphStrip?.dispose();
     super.dispose();
@@ -154,98 +204,78 @@ class _OpticalLedViewState extends State<OpticalLedView>
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
-    final metrics = SmartDistanceCalculator.resolve(widget.config);
+    final metrics = _metrics;
     final fragmentShader = _resolveShader(widget.config.surfaceType);
+
+    final scene = OpticalLedScene(
+      surfaceType: widget.config.surfaceType,
+      dotMaskShape: widget.config.dotMaskShape,
+      matrixRows: metrics.matrixRows,
+      scrollCellX: 0,
+      scrollCellY: 0,
+      beatLevel: widget.beatLevel,
+      isMirrored: widget.config.isMirrored,
+      primaryColor: widget.config.primaryColor,
+      secondaryColor: widget.config.secondaryColor,
+      backgroundColor: metrics.effectiveBackgroundColor,
+      flapProgress: 0,
+      fallbackText: widget.config.activeText,
+    );
 
     return Semantics(
       label: l10n.ledPreviewSemantics(widget.config.activeText),
       child: ExcludeSemantics(
-        child: LayoutBuilder(
-          builder: (context, constraints) {
-            final cellDp = constraints.maxHeight > 0
-                ? constraints.maxHeight / metrics.matrixRows
-                : 8.0;
-            final repeatCells = switch (widget.config.scrollDirection) {
-              ScrollDirection.left ||
-              ScrollDirection.right =>
-                (_glyphStrip?.widthCells ?? metrics.matrixRows * 2).toDouble(),
-              ScrollDirection.up ||
-              ScrollDirection.down =>
-                (_glyphStrip?.heightCells ?? metrics.matrixRows).toDouble(),
-              ScrollDirection.staticCenter => 0.0,
-            };
-            _cycleDp = cellDp > 0 && repeatCells > 0 ? repeatCells * cellDp : 0;
-
-            final viewportAspectRatio = (constraints.maxWidth.isFinite &&
-                    constraints.maxHeight.isFinite &&
-                    constraints.maxWidth > 0 &&
-                    constraints.maxHeight > 0)
-                ? constraints.maxWidth / constraints.maxHeight
-                : null;
-            final (cellX, cellY) = _resolveScrollCells(
-              cellDp: cellDp,
-              metrics: metrics,
-              viewportAspectRatio: viewportAspectRatio,
-            );
-
-            final scene = OpticalLedScene(
-              surfaceType: widget.config.surfaceType,
-              dotMaskShape: widget.config.dotMaskShape,
-              matrixRows: metrics.matrixRows,
-              scrollCellX: cellX,
-              scrollCellY: cellY,
-              beatLevel: widget.beatLevel,
-              isMirrored: widget.config.isMirrored,
-              primaryColor: widget.config.primaryColor,
-              secondaryColor: widget.config.secondaryColor,
-              backgroundColor: metrics.effectiveBackgroundColor,
-              flapProgress: 0,
-              fallbackText: widget.config.activeText,
-            );
-
-            return RepaintBoundary(
-              child: CustomPaint(
-                size: Size.infinite,
-                painter: OpticalLedPainter(
-                  scene: scene,
-                  glyphImage: _glyphStrip?.image,
-                  fragmentShader: fragmentShader,
-                ),
-              ),
-            );
-          },
+        child: RepaintBoundary(
+          child: CustomPaint(
+            size: Size.infinite,
+            painter: OpticalLedPainter(
+              scene: scene,
+              glyphImage: _glyphStrip?.image,
+              fragmentShader: fragmentShader,
+              repaint: _scrollNotifier,
+              resolveScrollCells: _resolveScrollCellsForSize,
+            ),
+          ),
         ),
       ),
     );
   }
 
-  (double, double) _resolveScrollCells({
-    required double cellDp,
-    required ResolvedMatrixMetrics metrics,
-    double? viewportAspectRatio,
-  }) {
+  ({double cellX, double cellY}) _resolveScrollCellsForSize(Size size) {
+    final metrics = _metrics;
+    final cellDp = size.height > 0 ? size.height / metrics.matrixRows : 8.0;
+    final repeatWidthCells =
+        (_glyphStrip?.widthCells ?? metrics.matrixRows * 2).toDouble();
+    final repeatHeightCells =
+        (_glyphStrip?.heightCells ?? metrics.matrixRows).toDouble();
+    final repeatCells = switch (widget.config.scrollDirection) {
+      ScrollDirection.left || ScrollDirection.right => repeatWidthCells,
+      ScrollDirection.up || ScrollDirection.down => repeatHeightCells,
+      ScrollDirection.staticCenter => 0.0,
+    };
+    _cycleDp = cellDp > 0 && repeatCells > 0 ? repeatCells * cellDp : 0;
+
     final timing = widget.syncTiming;
     if (timing != null) {
-      final offset = SyncedScrollMath.computeLocalScrollOffset(
+      final viewportAspectRatio =
+          size.width > 0 && size.height > 0 ? size.width / size.height : null;
+      return SyncedScrollMath.computeLocalScrollOffset(
         timing: timing,
         direction: widget.config.scrollDirection,
         velocityCellsPerSec: cellDp > 0 ? metrics.velocityDpPerSec / cellDp : 0,
-        repeatWidthCells:
-            (_glyphStrip?.widthCells ?? metrics.matrixRows * 2).toDouble(),
-        repeatHeightCells:
-            (_glyphStrip?.heightCells ?? metrics.matrixRows).toDouble(),
+        repeatWidthCells: repeatWidthCells,
+        repeatHeightCells: repeatHeightCells,
         matrixRows: metrics.matrixRows,
         viewportAspectRatio: viewportAspectRatio,
       );
-      return (offset.cellX, offset.cellY);
     }
     final deltaCells = cellDp > 0 ? _scrollDp / cellDp : 0.0;
     return switch (widget.config.scrollDirection) {
-      ScrollDirection.left => (deltaCells, 0.0),
-      ScrollDirection.right => (-deltaCells, 0.0),
-      ScrollDirection.up => (0.0, deltaCells),
-      ScrollDirection.down => (0.0, -deltaCells),
-      ScrollDirection.staticCenter => (0.0, 0.0),
+      ScrollDirection.left => (cellX: deltaCells, cellY: 0.0),
+      ScrollDirection.right => (cellX: -deltaCells, cellY: 0.0),
+      ScrollDirection.up => (cellX: 0.0, cellY: deltaCells),
+      ScrollDirection.down => (cellX: 0.0, cellY: -deltaCells),
+      ScrollDirection.staticCenter => (cellX: 0.0, cellY: 0.0),
     };
   }
 }

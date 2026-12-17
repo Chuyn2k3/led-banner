@@ -776,9 +776,7 @@ void main() {
             await tester.pump();
           }
 
-          // Advance 10ms between 16ms decay ticks and trigger a beat
-          now = now.add(const Duration(milliseconds: 10));
-          await tester.pump(const Duration(milliseconds: 10));
+          // Trigger an initial beat so the demand-driven 16ms decay timer starts.
           final bassFrame = _generateSineWave(
             frequencyHz: 80,
             sampleRateHz: 16000,
@@ -788,7 +786,26 @@ void main() {
           await tester.pump();
           expect(container.read(beatReactiveProvider).beatLevel, 1.0);
 
-          // 6ms later, the 16ms periodic timer fires; decay must be for 6ms, not 16ms
+          // Advance 12 * 16ms = 192ms (>180ms refractory, beatLevel still > 0).
+          for (var i = 0; i < 12; i++) {
+            now = now.add(const Duration(milliseconds: 16));
+            await tester.pump(const Duration(milliseconds: 16));
+            gateway.emitFrame(quietFrame);
+            await tester.pump();
+          }
+          expect(
+            container.read(beatReactiveProvider).beatLevel,
+            greaterThan(0.1),
+          );
+
+          // Advance 10ms between 16ms decay ticks and trigger a second beat.
+          now = now.add(const Duration(milliseconds: 10));
+          await tester.pump(const Duration(milliseconds: 10));
+          gateway.emitFrame(bassFrame);
+          await tester.pump();
+          expect(container.read(beatReactiveProvider).beatLevel, 1.0);
+
+          // 6ms later, the active 16ms periodic timer fires; decay must be for 6ms, not 16ms.
           now = now.add(const Duration(milliseconds: 6));
           await tester.pump(const Duration(milliseconds: 6));
           final decayed = container.read(beatReactiveProvider).beatLevel;

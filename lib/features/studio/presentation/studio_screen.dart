@@ -19,6 +19,7 @@ import 'package:led_banner_studio/features/presets/presentation/presets_sheet.da
 import 'package:led_banner_studio/features/studio/presentation/widgets/studio_control_card.dart';
 import 'package:led_banner_studio/features/studio/presentation/widgets/studio_quick_strip.dart';
 import 'package:led_banner_studio/l10n/generated/app_localizations.dart';
+import 'package:led_banner_studio/services/audio/audio_beat_gateway.dart';
 import 'package:led_banner_studio/services/display/display_hardware_gateway.dart';
 import 'package:led_banner_studio/theme/studio_theme_extension.dart';
 import 'package:led_banner_studio/theme/studio_tokens.dart';
@@ -34,6 +35,7 @@ class _StudioScreenState extends ConsumerState<StudioScreen> {
   late final TextEditingController _textController;
   late final BeatReactiveNotifier _beatNotifier;
   late final CrowdSyncNotifier _syncNotifier;
+  bool _isModalSheetOpen = false;
 
   @override
   void initState() {
@@ -59,16 +61,39 @@ class _StudioScreenState extends ConsumerState<StudioScreen> {
     );
   }
 
-  void _openStage() {
+  Future<void> _openStage() async {
     FocusScope.of(context).unfocus();
-    context.push('/stage');
+    _syncNotifier.setQrDisplayPaused(true);
+    try {
+      await context.push('/stage');
+    } finally {
+      _syncNotifier.setQrDisplayPaused(false);
+    }
+  }
+
+  Future<void> _openModalSheet(
+    Future<void> Function(BuildContext) showSheet,
+  ) async {
+    if (_isModalSheetOpen) return;
+    setState(() => _isModalSheetOpen = true);
+    try {
+      await showSheet(context);
+    } finally {
+      if (mounted) {
+        setState(() => _isModalSheetOpen = false);
+      }
+    }
   }
 
   @override
   Widget build(BuildContext context) {
     final theme = StudioThemeExtension.of(context);
     final config = ref.watch(bannerSessionProvider);
-    final beatState = ref.watch(beatReactiveProvider);
+    final beatSummary = ref.watch(
+      beatReactiveProvider.select(
+        (s) => (mode: s.mode, bpm: s.bpm, failure: s.failure),
+      ),
+    );
     final syncSummary = ref.watch(
       crowdSyncProvider.select(
         (s) => (
@@ -109,9 +134,12 @@ class _StudioScreenState extends ConsumerState<StudioScreen> {
       backgroundColor: theme.surfacePrimary,
       body: _StudioScrollBody(
         config: config,
-        beatState: beatState,
+        beatMode: beatSummary.mode,
+        beatBpm: beatSummary.bpm,
+        beatFailure: beatSummary.failure,
         shaders: shaders,
         syncTiming: syncTiming,
+        isPreviewPaused: _isModalSheetOpen,
         isPro: isPro,
         isLifetimePro: entitlement.isLifetimePro,
         textController: _textController,
@@ -123,7 +151,7 @@ class _StudioScreenState extends ConsumerState<StudioScreen> {
         onCycleDistance: notifier.cycleDistancePreset,
         onToggleBeat: () {
           if (!config.isBeatReactive && !isPro) {
-            unawaited(showProUnlockSheet(context));
+            unawaited(_openModalSheet(showProUnlockSheet));
             return;
           }
           notifier.toggleBeatReactive();
@@ -133,10 +161,10 @@ class _StudioScreenState extends ConsumerState<StudioScreen> {
         onTapTempo: _beatNotifier.recordTapTempo,
         onOpenSettings: () => unawaited(displayGateway.openAppSettings()),
         onCueSelected: _syncTextController,
-        onDisplayPressed: _openStage,
-        onOpenPresets: () => unawaited(showPresetsSheet(context)),
-        onOpenExport: () => unawaited(showExportSheet(context)),
-        onOpenPro: () => unawaited(showProUnlockSheet(context)),
+        onDisplayPressed: () => unawaited(_openStage()),
+        onOpenPresets: () => unawaited(_openModalSheet(showPresetsSheet)),
+        onOpenExport: () => unawaited(_openModalSheet(showExportSheet)),
+        onOpenPro: () => unawaited(_openModalSheet(showProUnlockSheet)),
       ),
     );
   }
@@ -145,9 +173,12 @@ class _StudioScreenState extends ConsumerState<StudioScreen> {
 class _StudioScrollBody extends StatelessWidget {
   const _StudioScrollBody({
     required this.config,
-    required this.beatState,
+    required this.beatMode,
+    required this.beatBpm,
+    required this.beatFailure,
     required this.shaders,
     required this.syncTiming,
+    required this.isPreviewPaused,
     required this.isPro,
     required this.isLifetimePro,
     required this.textController,
@@ -166,9 +197,12 @@ class _StudioScrollBody extends StatelessWidget {
   });
 
   final BannerConfig config;
-  final BeatReactiveState beatState;
+  final BeatMode beatMode;
+  final double beatBpm;
+  final AudioBeatFailure? beatFailure;
   final ShaderBundle? shaders;
   final SyncScrollTiming? syncTiming;
+  final bool isPreviewPaused;
   final bool isPro;
   final bool isLifetimePro;
   final TextEditingController textController;
@@ -209,7 +243,7 @@ class _StudioScrollBody extends StatelessWidget {
                 _StudioPreviewCard(
                   config: config,
                   shaders: shaders,
-                  beatLevel: config.isBeatReactive ? beatState.beatLevel : 0.0,
+                  isPaused: isPreviewPaused,
                   syncTiming: syncTiming,
                 ),
                 const SizedBox(height: StudioTokens.spaceMd),
@@ -229,11 +263,11 @@ class _StudioScrollBody extends StatelessWidget {
                   onToggleMirror: onToggleMirror,
                 ),
                 if (config.isBeatReactive &&
-                    beatState.mode == BeatMode.tapTempoFallback) ...[
+                    beatMode == BeatMode.tapTempoFallback) ...[
                   const SizedBox(height: StudioTokens.spaceSm),
                   BeatFallbackBar(
-                    bpm: beatState.bpm,
-                    failure: beatState.failure,
+                    bpm: beatBpm,
+                    failure: beatFailure,
                     onTapTempo: onTapTempo,
                     onOpenSettings: onOpenSettings,
                   ),
@@ -438,13 +472,13 @@ class _StudioPreviewCard extends StatelessWidget {
   const _StudioPreviewCard({
     required this.config,
     required this.shaders,
-    required this.beatLevel,
+    required this.isPaused,
     this.syncTiming,
   });
 
   final BannerConfig config;
   final ShaderBundle? shaders;
-  final double beatLevel;
+  final bool isPaused;
   final SyncScrollTiming? syncTiming;
 
   @override
@@ -461,14 +495,44 @@ class _StudioPreviewCard extends StatelessWidget {
         borderRadius: StudioTokens.radiusLg,
         child: AspectRatio(
           aspectRatio: 16 / 9,
-          child: OpticalLedView(
+          child: _StudioBeatLedView(
             config: config,
-            shaderBundle: shaders,
-            beatLevel: beatLevel,
+            shaders: shaders,
+            isPaused: isPaused,
             syncTiming: syncTiming,
           ),
         ),
       ),
+    );
+  }
+}
+
+class _StudioBeatLedView extends ConsumerWidget {
+  const _StudioBeatLedView({
+    required this.config,
+    required this.shaders,
+    required this.isPaused,
+    this.syncTiming,
+  });
+
+  final BannerConfig config;
+  final ShaderBundle? shaders;
+  final bool isPaused;
+  final SyncScrollTiming? syncTiming;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final tickersEnabled = TickerMode.of(context);
+    final beatLevel = (tickersEnabled && config.isBeatReactive)
+        ? ref.watch(beatReactiveProvider.select((s) => s.beatLevel))
+        : 0.0;
+
+    return OpticalLedView(
+      config: config,
+      shaderBundle: shaders,
+      beatLevel: beatLevel,
+      syncTiming: syncTiming,
+      isPaused: isPaused,
     );
   }
 }
@@ -546,6 +610,14 @@ class _BannerTextField extends StatelessWidget {
       controller: controller,
       onChanged: onTextChanged,
       onSubmitted: (_) => onSubmitted(),
+      maxLength: BannerSessionNotifier.maxCueTextLength,
+      buildCounter: (
+        _, {
+        required currentLength,
+        required isFocused,
+        maxLength,
+      }) =>
+          null,
       textInputAction: TextInputAction.go,
       style: TextStyle(
         color: theme.textPrimary,

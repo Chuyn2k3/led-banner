@@ -51,6 +51,11 @@ void main() {
   );
 
   float mask = texture(uGlyphTex, texUv).a;
+  if (mask < 0.004) {
+    fragColor = vec4(uBgColor.rgb, 1.0);
+    return;
+  }
+
   float d = sdDiamond(p, 0.42);
   if (uExtraParam > 1.5) {
     d = sdHeart(p);
@@ -59,7 +64,8 @@ void main() {
   }
 
   float shapeFill = smoothstep(0.04, -0.04, d);
-  float glow = exp(-max(d, 0.0) * 8.0) * (0.25 + 0.45 * uBeatLevel);
+  float g = max(0.0, 1.0 - max(d, 0.0) * 3.5);
+  float glow = g * g * (0.25 + 0.45 * uBeatLevel);
   vec3 tint = mix(uPrimaryColor.rgb, uSecondaryColor.rgb, 0.25);
   vec3 lit = tint * (shapeFill + glow) * (1.0 + 0.3 * uBeatLevel);
   fragColor = vec4(mix(uBgColor.rgb, lit, mask), 1.0);

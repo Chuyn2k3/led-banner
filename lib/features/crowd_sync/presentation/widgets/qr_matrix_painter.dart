@@ -79,14 +79,18 @@ final class _QrMatrixPainter extends CustomPainter {
   });
 
   static const int _quietZoneModules = 2;
+  static final Paint _backgroundPaint = Paint()
+    ..color = StudioTokens.glyphMaskWhite;
+  static final Paint _darkPaint = Paint()
+    ..color = StudioTokens.canvasPureBlack
+    ..isAntiAlias = false;
 
   final String data;
   final QrImage qrImage;
 
   @override
   void paint(Canvas canvas, Size size) {
-    final backgroundPaint = Paint()..color = StudioTokens.glyphMaskWhite;
-    canvas.drawRect(Offset.zero & size, backgroundPaint);
+    canvas.drawRect(Offset.zero & size, _backgroundPaint);
 
     final moduleCount = qrImage.moduleCount;
     if (moduleCount <= 0) return;
@@ -99,10 +103,7 @@ final class _QrMatrixPainter extends CustomPainter {
     final originX = (size.width - side) / 2;
     final originY = (size.height - side) / 2;
 
-    final darkPaint = Paint()
-      ..color = StudioTokens.canvasPureBlack
-      ..isAntiAlias = false;
-
+    final path = Path();
     for (var row = 0; row < moduleCount; row++) {
       final top = originY + (row + _quietZoneModules) * moduleSize;
       final bottom = originY + (row + _quietZoneModules + 1) * moduleSize;
@@ -110,12 +111,10 @@ final class _QrMatrixPainter extends CustomPainter {
         if (!qrImage.isDark(row, col)) continue;
         final left = originX + (col + _quietZoneModules) * moduleSize;
         final right = originX + (col + _quietZoneModules + 1) * moduleSize;
-        canvas.drawRect(
-          Rect.fromLTRB(left, top, right, bottom),
-          darkPaint,
-        );
+        path.addRect(Rect.fromLTRB(left, top, right, bottom));
       }
     }
+    canvas.drawPath(path, _darkPaint);
   }
 
   @override

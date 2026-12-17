@@ -3,16 +3,29 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:led_banner_studio/features/led_engine/domain/banner_config.dart';
 
 class BannerSessionNotifier extends Notifier<BannerConfig> {
+  static const int maxCueTextLength = 256;
+
   int _nextIdCounter = 2;
 
   @override
   BannerConfig build() => BannerConfig.initial();
 
+  static String _clampCueText(String text) {
+    if (text.length <= maxCueTextLength) return text;
+    var end = maxCueTextLength;
+    final codeUnit = text.codeUnitAt(end - 1);
+    if (codeUnit >= 0xD800 && codeUnit <= 0xDBFF) {
+      end -= 1;
+    }
+    return text.substring(0, end);
+  }
+
   void updateActiveCueText(String text) {
     if (state.cues.isEmpty) return;
+    final clamped = _clampCueText(text);
     final index = state.activeCueIndex.clamp(0, state.cues.length - 1);
     final updated = List<CueItem>.of(state.cues);
-    updated[index] = updated[index].copyWith(text: text);
+    updated[index] = updated[index].copyWith(text: clamped);
     state = state.copyWith(cues: List<CueItem>.unmodifiable(updated));
   }
 
@@ -21,7 +34,7 @@ class BannerSessionNotifier extends Notifier<BannerConfig> {
     final id = 'cue-${_nextIdCounter++}';
     final updated = List<CueItem>.unmodifiable([
       ...state.cues,
-      CueItem(id: id, text: text),
+      CueItem(id: id, text: _clampCueText(text)),
     ]);
     state = state.copyWith(
       cues: updated,

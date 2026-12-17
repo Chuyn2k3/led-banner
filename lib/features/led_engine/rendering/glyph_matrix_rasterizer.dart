@@ -21,6 +21,8 @@ final class RasterizedGlyphStrip {
 }
 
 abstract final class GlyphMatrixRasterizer {
+  static const int maxTextureWidthPx = 4096;
+
   static Future<RasterizedGlyphStrip> rasterize({
     required String text,
     required int matrixRows,
@@ -43,11 +45,15 @@ abstract final class GlyphMatrixRasterizer {
       maxLines: 1,
     )..layout();
 
-    final widthPx = math.max(safeRows * 2, painter.width.ceil());
+    final unclampedWidthPx = math.max(safeRows * 2, painter.width.ceil());
+    final widthPx = math.min(unclampedWidthPx, maxTextureWidthPx);
     final heightPx = safeRows;
 
     final recorder = ui.PictureRecorder();
     final canvas = Canvas(recorder);
+    if (unclampedWidthPx > maxTextureWidthPx) {
+      canvas.scale(maxTextureWidthPx / unclampedWidthPx, 1);
+    }
     final yOffset = (heightPx - painter.height) / 2.0;
     painter
       ..paint(canvas, Offset(0, yOffset))

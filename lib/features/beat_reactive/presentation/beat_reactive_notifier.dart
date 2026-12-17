@@ -177,11 +177,14 @@ class BeatReactiveNotifier extends Notifier<BeatReactiveState> {
               samples,
               timestampMs: nowMs,
             );
-            if (nextLevel >= 1.0) {
-              _lastDecayTickMs = nowMs;
-            }
             if (nextLevel != state.beatLevel) {
               state = state.copyWith(beatLevel: nextLevel);
+            }
+            if (nextLevel > 0.0) {
+              if (nextLevel >= 1.0) {
+                _lastDecayTickMs = nowMs;
+              }
+              _ensureDecayTimerRunning();
             }
           },
           onError: (Object error, StackTrace stackTrace) {
@@ -191,7 +194,6 @@ class BeatReactiveNotifier extends Notifier<BeatReactiveState> {
             _handleMicStreamEnded(startEpoch);
           },
         );
-        _startDecayTimer();
       case Err(:final failure):
         _enterTapTempoFallback(failure);
     }
@@ -295,7 +297,9 @@ class BeatReactiveNotifier extends Notifier<BeatReactiveState> {
         await setEnabled(true);
       case BeatMode.tapTempoFallback:
         state = state.copyWith(isPaused: false);
-        _startDecayTimer();
+        if (state.beatLevel > 0.0) {
+          _ensureDecayTimerRunning();
+        }
         _startFallbackPulseTimer(state.bpm);
     }
   }
@@ -315,6 +319,17 @@ class BeatReactiveNotifier extends Notifier<BeatReactiveState> {
     _startFallbackPulseTimer(_defaultBpm);
   }
 
+  void _ensureDecayTimerRunning() {
+    if (_decayTimer != null) return;
+    _startDecayTimer();
+  }
+
+  void _stopDecayTimer() {
+    _decayTimer?.cancel();
+    _decayTimer = null;
+    _lastDecayTickMs = null;
+  }
+
   void _startDecayTimer() {
     _decayTimer?.cancel();
     _lastDecayTickMs = _nowMs();
@@ -328,6 +343,7 @@ class BeatReactiveNotifier extends Notifier<BeatReactiveState> {
 
       switch (state.mode) {
         case BeatMode.inactive:
+          _stopDecayTimer();
           return;
         case BeatMode.microphoneLive:
           final nextLevel = _detector.stepDecayForElapsed(
@@ -336,8 +352,14 @@ class BeatReactiveNotifier extends Notifier<BeatReactiveState> {
           if (nextLevel != state.beatLevel) {
             state = state.copyWith(beatLevel: nextLevel);
           }
+          if (nextLevel <= 0.0) {
+            _stopDecayTimer();
+          }
         case BeatMode.tapTempoFallback:
-          if (state.beatLevel == 0.0) return;
+          if (state.beatLevel == 0.0) {
+            _stopDecayTimer();
+            return;
+          }
           if (!elapsedMs.isFinite || elapsedMs <= 0) return;
           final decayed = state.beatLevel *
               math.pow(
@@ -347,6 +369,9 @@ class BeatReactiveNotifier extends Notifier<BeatReactiveState> {
           final nextLevel = decayed < 0.01 ? 0.0 : decayed;
           if (nextLevel != state.beatLevel) {
             state = state.copyWith(beatLevel: nextLevel);
+          }
+          if (nextLevel <= 0.0) {
+            _stopDecayTimer();
           }
       }
     });
@@ -365,6 +390,7 @@ class BeatReactiveNotifier extends Notifier<BeatReactiveState> {
         }
         _lastDecayTickMs = _nowMs();
         state = state.copyWith(beatLevel: 1);
+        _ensureDecayTimerRunning();
       },
     );
   }

@@ -72,11 +72,17 @@ final class OpticalLedPainter extends CustomPainter {
     required this.scene,
     required this.glyphImage,
     required this.fragmentShader,
+    super.repaint,
+    this.resolveScrollCells,
   });
 
   final OpticalLedScene scene;
   final ui.Image? glyphImage;
   final ui.FragmentShader? fragmentShader;
+  final ({double cellX, double cellY}) Function(Size size)? resolveScrollCells;
+
+  final Paint _shaderPaint = Paint();
+  final Paint _fallbackBgPaint = Paint();
 
   double _extraParam() {
     if (scene.surfaceType == LedSurfaceType.splitFlap) {
@@ -103,12 +109,16 @@ final class OpticalLedPainter extends CustomPainter {
       return;
     }
 
+    final dynamicScroll = resolveScrollCells?.call(size);
+    final scrollCellX = dynamicScroll?.cellX ?? scene.scrollCellX;
+    final scrollCellY = dynamicScroll?.cellY ?? scene.scrollCellY;
+
     shader
       ..setFloat(0, size.width)
       ..setFloat(1, size.height)
       ..setFloat(2, scene.matrixRows.toDouble())
-      ..setFloat(3, scene.scrollCellX)
-      ..setFloat(4, scene.scrollCellY)
+      ..setFloat(3, scrollCellX)
+      ..setFloat(4, scrollCellY)
       ..setFloat(5, scene.beatLevel.clamp(0.0, 1.0))
       ..setFloat(6, scene.isMirrored ? 1.0 : 0.0)
       ..setFloat(7, scene.primaryColor.red / 255.0)
@@ -128,12 +138,14 @@ final class OpticalLedPainter extends CustomPainter {
       ..setFloat(21, image.height.toDouble())
       ..setImageSampler(0, image);
 
-    canvas.drawRect(rect, Paint()..shader = shader);
+    _shaderPaint.shader = shader;
+    canvas.drawRect(rect, _shaderPaint);
   }
 
   void _paintCanvasFallback(Canvas canvas, Size size, Rect rect) {
+    _fallbackBgPaint.color = scene.backgroundColor;
     canvas
-      ..drawRect(rect, Paint()..color = scene.backgroundColor)
+      ..drawRect(rect, _fallbackBgPaint)
       ..save();
     if (scene.isMirrored) {
       canvas
@@ -166,6 +178,7 @@ final class OpticalLedPainter extends CustomPainter {
   bool shouldRepaint(covariant OpticalLedPainter oldDelegate) {
     return oldDelegate.scene != scene ||
         oldDelegate.glyphImage != glyphImage ||
-        oldDelegate.fragmentShader != fragmentShader;
+        oldDelegate.fragmentShader != fragmentShader ||
+        oldDelegate.resolveScrollCells != resolveScrollCells;
   }
 }

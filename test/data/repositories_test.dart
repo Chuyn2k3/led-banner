@@ -12,7 +12,6 @@ import 'package:led_banner_studio/data/repositories/entitlement_repository.dart'
 import 'package:led_banner_studio/data/repositories/preset_repository.dart';
 import 'package:led_banner_studio/features/led_engine/domain/banner_config.dart';
 import 'package:led_banner_studio/theme/studio_tokens.dart';
-import 'package:uuid/uuid.dart';
 
 void main() {
   late AppDatabase db;
@@ -25,7 +24,7 @@ void main() {
     db = AppDatabase(NativeDatabase.memory());
     nowUtc = DateTime.utc(2026, 6, 15, 12);
     clock = Clock(() => nowUtc);
-    presetRepo = PresetRepository(db, clock, uuid: const Uuid());
+    presetRepo = PresetRepository(db, clock);
     entitlementRepo = EntitlementRepository(db, clock);
   });
 

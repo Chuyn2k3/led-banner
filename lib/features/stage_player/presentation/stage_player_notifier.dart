@@ -11,19 +11,36 @@ class StagePlayerNotifier extends AutoDisposeNotifier<TouchLockState> {
   Timer? _hintHideTimer;
   Timer? _holdTickTimer;
   StreamSubscription<PhysicalCueEvent>? _inputSubscription;
+  bool _isDisposed = false;
 
   @override
   TouchLockState build() {
-    final inputGateway = ref.watch(hardwareInputGatewayProvider);
-    _inputSubscription = inputGateway.events.listen(_handlePhysicalEvent);
+    _isDisposed = false;
+    ref.watch(hardwareInputGatewayProvider);
     _scheduleAutoLock();
 
     ref.onDispose(() {
+      _isDisposed = true;
       cancelTimers();
       unawaited(_inputSubscription?.cancel());
+      _inputSubscription = null;
     });
 
     return const TouchLockState.unlocked();
+  }
+
+  void attachHardwareInputs() {
+    if (_isDisposed || _inputSubscription != null) return;
+    final inputGateway = ref.read(hardwareInputGatewayProvider);
+    // ignore: cancel_subscriptions, cancelled in detachHardwareInputs and onDispose
+    _inputSubscription = inputGateway.events.listen(_handlePhysicalEvent);
+  }
+
+  void detachHardwareInputs() {
+    final subscription = _inputSubscription;
+    if (subscription == null) return;
+    _inputSubscription = null;
+    unawaited(subscription.cancel());
   }
 
   void cancelTimers() {

@@ -30,6 +30,7 @@ class _StagePlayerScreenState extends ConsumerState<StagePlayerScreen>
   late final DisplayHardwareGateway _displayGateway;
   late final StagePlayerNotifier _stagePlayerNotifier;
   late final CrowdSyncNotifier _syncNotifier;
+  bool _isForeground = true;
 
   @override
   void initState() {
@@ -38,15 +39,34 @@ class _StagePlayerScreenState extends ConsumerState<StagePlayerScreen>
     _displayGateway = ref.read(displayHardwareGatewayProvider);
     _stagePlayerNotifier = ref.read(stagePlayerProvider.notifier);
     _syncNotifier = ref.read(crowdSyncProvider.notifier);
+    _syncHardwareInputs(
+      cueCount: ref.read(bannerSessionProvider).cues.length,
+    );
     unawaited(_displayGateway.enterStageFullscreen());
+  }
+
+  void _syncHardwareInputs({required int cueCount}) {
+    if (_isForeground && cueCount > 1) {
+      _stagePlayerNotifier.attachHardwareInputs();
+    } else {
+      _stagePlayerNotifier.detachHardwareInputs();
+    }
   }
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.inactive ||
-        state == AppLifecycleState.paused) {
+        state == AppLifecycleState.paused ||
+        state == AppLifecycleState.hidden ||
+        state == AppLifecycleState.detached) {
+      _isForeground = false;
+      _stagePlayerNotifier.detachHardwareInputs();
       unawaited(_displayGateway.restoreNormalDisplay());
     } else if (state == AppLifecycleState.resumed) {
+      _isForeground = true;
+      _syncHardwareInputs(
+        cueCount: ref.read(bannerSessionProvider).cues.length,
+      );
       unawaited(_displayGateway.enterStageFullscreen());
     }
   }
@@ -54,7 +74,9 @@ class _StagePlayerScreenState extends ConsumerState<StagePlayerScreen>
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
-    _stagePlayerNotifier.cancelTimers();
+    _stagePlayerNotifier
+      ..cancelTimers()
+      ..detachHardwareInputs();
     unawaited(_displayGateway.restoreNormalDisplay());
     super.dispose();
   }
@@ -65,7 +87,10 @@ class _StagePlayerScreenState extends ConsumerState<StagePlayerScreen>
     final l10n = AppLocalizations.of(context);
     final config = ref.watch(bannerSessionProvider);
     final lockState = ref.watch(stagePlayerProvider);
-    final beatState = ref.watch(beatReactiveProvider);
+    ref.listen<int>(
+      bannerSessionProvider.select((c) => c.cues.length),
+      (_, nextCount) => _syncHardwareInputs(cueCount: nextCount),
+    );
     final syncSummary = ref.watch(
       crowdSyncProvider.select(
         (s) => (
@@ -100,7 +125,6 @@ class _StagePlayerScreenState extends ConsumerState<StagePlayerScreen>
           config: config,
           lockState: lockState,
           shaders: shaders,
-          beatLevel: config.isBeatReactive ? beatState.beatLevel : 0.0,
           syncTiming: syncTiming,
           syncBadgeLabel: syncBadgeLabel,
           onLockedTap: stageNotifier.onLockedSurfaceTap,
@@ -128,7 +152,6 @@ class _StageSurface extends StatelessWidget {
     required this.config,
     required this.lockState,
     required this.shaders,
-    required this.beatLevel,
     required this.syncTiming,
     required this.syncBadgeLabel,
     required this.onLockedTap,
@@ -144,7 +167,6 @@ class _StageSurface extends StatelessWidget {
   final BannerConfig config;
   final TouchLockState lockState;
   final ShaderBundle? shaders;
-  final double beatLevel;
   final SyncScrollTiming? syncTiming;
   final String? syncBadgeLabel;
   final VoidCallback onLockedTap;
@@ -168,10 +190,9 @@ class _StageSurface extends StatelessWidget {
       child: Stack(
         fit: StackFit.expand,
         children: [
-          OpticalLedView(
+          _StageBeatLedView(
             config: config,
-            shaderBundle: shaders,
-            beatLevel: beatLevel,
+            shaders: shaders,
             syncTiming: syncTiming,
           ),
           if (!lockState.isLocked)
@@ -192,6 +213,32 @@ class _StageSurface extends StatelessWidget {
             ),
         ],
       ),
+    );
+  }
+}
+
+class _StageBeatLedView extends ConsumerWidget {
+  const _StageBeatLedView({
+    required this.config,
+    required this.shaders,
+    this.syncTiming,
+  });
+
+  final BannerConfig config;
+  final ShaderBundle? shaders;
+  final SyncScrollTiming? syncTiming;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final beatLevel = config.isBeatReactive
+        ? ref.watch(beatReactiveProvider.select((s) => s.beatLevel))
+        : 0.0;
+
+    return OpticalLedView(
+      config: config,
+      shaderBundle: shaders,
+      beatLevel: beatLevel,
+      syncTiming: syncTiming,
     );
   }
 }

@@ -37,7 +37,7 @@ void main() {
   float splitGap = smoothstep(0.0, 0.05, abs(cellUv.y - 0.5));
   float flapShade = mix(0.86, 1.04, 1.0 - cellUv.y) * (1.0 - 0.25 * uExtraParam);
 
-  vec3 cardDark = mix(uBgColor.rgb, vec3(0.11, 0.11, 0.13), 0.75) * flapShade;
+  vec3 cardDark = mix(uBgColor.rgb, vec3(0.015, 0.015, 0.02), 0.75) * flapShade;
   vec3 glyphBright = mix(uPrimaryColor.rgb, uSecondaryColor.rgb, 0.15) *
                      flapShade * (1.0 + 0.2 * uBeatLevel);
   vec3 tile = mix(cardDark, glyphBright, mask) * border * splitGap;
