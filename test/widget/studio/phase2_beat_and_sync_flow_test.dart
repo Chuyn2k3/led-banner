@@ -16,11 +16,14 @@ import 'package:led_banner_studio/features/crowd_sync/domain/crowd_sync_models.d
 import 'package:led_banner_studio/features/crowd_sync/presentation/crowd_sync_notifier.dart';
 import 'package:led_banner_studio/features/crowd_sync/presentation/widgets/crowd_sync_panel.dart';
 import 'package:led_banner_studio/features/crowd_sync/presentation/widgets/qr_matrix_painter.dart';
+import 'package:led_banner_studio/features/led_engine/domain/banner_config.dart';
 import 'package:led_banner_studio/features/led_engine/presentation/banner_session_notifier.dart';
 import 'package:led_banner_studio/features/led_engine/presentation/optical_led_view.dart';
 import 'package:led_banner_studio/features/monetization/presentation/entitlement_notifier.dart';
 import 'package:led_banner_studio/features/monetization/presentation/pro_unlock_sheet.dart';
 import 'package:led_banner_studio/features/stage_player/presentation/stage_player_screen.dart';
+import 'package:led_banner_studio/features/studio/presentation/studio_screen.dart';
+import 'package:led_banner_studio/features/studio/presentation/widgets/studio_control_card.dart';
 import 'package:led_banner_studio/services/audio/audio_beat_gateway.dart';
 import 'package:led_banner_studio/services/display/display_hardware_gateway.dart';
 import 'package:led_banner_studio/services/export/video_export_gateway.dart';
@@ -628,6 +631,98 @@ void main() {
         expect(harness.qrScanner.isScanning, isFalse);
         expect(harness.qrScanner.stopCount, greaterThanOrEqualTo(1));
 
+        await tester.pumpWidget(const SizedBox.shrink());
+      },
+    );
+
+    testWidgets(
+      'Host 66ms QR payload ticks rebuild DynamicQrCard without rebuilding StudioScreen, OpticalLedView, StudioControlCard, or CrowdSyncPanel',
+      (tester) async {
+        var monoMs = 10000;
+        final harness = await _createHarness(
+          tester,
+          p2p: FakeP2pSyncGateway(
+            hostResult: const Err(P2pBleUnavailable()),
+          ),
+          readMonoMs: () => monoMs,
+        );
+
+        await tester.pumpWidget(
+          UncontrolledProviderScope(
+            container: harness.container,
+            child: const LedStudioApp(),
+          ),
+        );
+        await tester.pump();
+
+        // Pause OpticalLedView's internal scroll ticker so any OpticalLedView
+        // rebuild during the 66ms ticks would come solely from provider invalidation.
+        harness.container
+            .read(bannerSessionProvider.notifier)
+            .setScrollDirection(ScrollDirection.staticCenter);
+        await tester.pump();
+
+        await tester.ensureVisible(find.text('Sync'));
+        await tester.tap(find.text('Sync'));
+        await tester.pump();
+
+        await tester.ensureVisible(find.text('Start Sync'));
+        await tester.tap(find.text('Start Sync'));
+        await tester.pump();
+
+        expect(find.byType(DynamicQrCard), findsOneWidget);
+        final initialPayload =
+            tester.widget<DynamicQrCard>(find.byType(DynamicQrCard)).data;
+        expect(initialPayload, isNotEmpty);
+
+        var studioScreenBuilds = 0;
+        var opticalLedBuilds = 0;
+        var studioControlCardBuilds = 0;
+        var crowdSyncPanelBuilds = 0;
+        var dynamicQrCardBuilds = 0;
+
+        final previousHook = debugOnRebuildDirtyWidget;
+        addTearDown(() => debugOnRebuildDirtyWidget = previousHook);
+        debugOnRebuildDirtyWidget = (element, builtOnce) {
+          previousHook?.call(element, builtOnce);
+          final widget = element.widget;
+          if (widget is StudioScreen) {
+            studioScreenBuilds++;
+          } else if (widget is OpticalLedView) {
+            opticalLedBuilds++;
+          } else if (widget is StudioControlCard) {
+            studioControlCardBuilds++;
+          } else if (widget is CrowdSyncPanel) {
+            crowdSyncPanelBuilds++;
+          } else if (widget is DynamicQrCard) {
+            dynamicQrCardBuilds++;
+          }
+        };
+
+        final observedPayloads = <String>[initialPayload];
+        for (var i = 0; i < 5; i++) {
+          monoMs += 66;
+          await tester.pump(const Duration(milliseconds: 66));
+
+          final currentPayload =
+              tester.widget<DynamicQrCard>(find.byType(DynamicQrCard)).data;
+          expect(currentPayload, isNot(equals(observedPayloads.last)));
+          final decoded = CrowdSyncPayloadCodec.decode(currentPayload);
+          expect(decoded, isA<Ok<CrowdSyncQrFrame, CrowdSyncFailure>>());
+          final frame =
+              (decoded as Ok<CrowdSyncQrFrame, CrowdSyncFailure>).value;
+          expect(frame.hostNowMs, monoMs);
+          observedPayloads.add(currentPayload);
+        }
+
+        expect(observedPayloads.toSet(), hasLength(6));
+        expect(dynamicQrCardBuilds, 5);
+        expect(studioScreenBuilds, 0);
+        expect(opticalLedBuilds, 0);
+        expect(studioControlCardBuilds, 0);
+        expect(crowdSyncPanelBuilds, 0);
+
+        await harness.container.read(crowdSyncProvider.notifier).stopSession();
         await tester.pumpWidget(const SizedBox.shrink());
       },
     );

@@ -9,6 +9,7 @@ import 'package:led_banner_studio/features/crowd_sync/domain/crowd_sync_models.d
 import 'package:led_banner_studio/features/crowd_sync/presentation/crowd_sync_notifier.dart';
 import 'package:led_banner_studio/features/led_engine/domain/banner_config.dart';
 import 'package:led_banner_studio/features/led_engine/domain/smart_distance_calculator.dart';
+import 'package:led_banner_studio/features/led_engine/domain/synced_scroll_math.dart';
 import 'package:led_banner_studio/features/led_engine/presentation/banner_session_notifier.dart';
 import 'package:led_banner_studio/services/sync/p2p_sync_gateway.dart';
 import 'package:led_banner_studio/services/sync/qr_scanner_gateway.dart';
@@ -1321,6 +1322,116 @@ void main() {
           container.dispose();
           qrScanner.dispose();
           p2p.dispose();
+        }
+      },
+    );
+
+    testWidgets(
+      'cross-device BLE clock alignment aligns Host (24h uptime) and Guest (1h uptime) scroll offsets within epsilon',
+      (tester) async {
+        const hostBootBaseMs = 86400000;
+        const guestBootBaseMs = 3600000;
+        var hostMonoMs = hostBootBaseMs;
+        var guestMonoMs = guestBootBaseMs;
+
+        final hostGateway = FakeP2pSyncGateway()
+          ..hostResult = const Ok<void, P2pSyncFailure>(null);
+        final hostContainer = ProviderContainer(
+          overrides: [
+            p2pSyncGatewayProvider.overrideWithValue(hostGateway),
+            qrScannerGatewayProvider.overrideWithValue(FakeQrScannerGateway()),
+            monotonicClockMsProvider.overrideWithValue(() => hostMonoMs),
+          ],
+        );
+
+        final guestGateway = FakeP2pSyncGateway();
+        final guestContainer = ProviderContainer(
+          overrides: [
+            p2pSyncGatewayProvider.overrideWithValue(guestGateway),
+            qrScannerGatewayProvider.overrideWithValue(FakeQrScannerGateway()),
+            monotonicClockMsProvider.overrideWithValue(() => guestMonoMs),
+          ],
+        );
+
+        try {
+          final hostNotifier = hostContainer.read(crowdSyncProvider.notifier);
+          final config = BannerConfig.initial().copyWith(
+            cues: const [CueItem(id: 'c1', text: 'CLOCK DOMAIN')],
+          );
+
+          await hostNotifier.startHosting(
+            config: config,
+            totalSlots: 4,
+            customRoomCode: 'SYNC',
+          );
+
+          final hostState = hostContainer.read(crowdSyncProvider);
+          expect(hostState.sessionStartHostMs, hostBootBaseMs + 1200);
+          final payload = hostState.currentQrPayload!;
+
+          final pingSamples = List.generate(5, (i) {
+            final t1 = guestBootBaseMs + (i * 50);
+            final t4 = t1 + 10;
+            final t2 = t1 + (hostBootBaseMs - guestBootBaseMs) + 4;
+            final t3 = t2 + 1;
+            return (t1: t1, t2: t2, t3: t3, t4: t4);
+          });
+          guestGateway.joinResult = Ok(
+            (
+              encodedPayload: payload,
+              pingSamples: pingSamples,
+            ),
+          );
+
+          final guestNotifier = guestContainer.read(crowdSyncProvider.notifier);
+          expect(
+            await guestNotifier.joinViaBle('SYNC'),
+            const Ok<void, CrowdSyncFailure>(null),
+          );
+
+          final guestState = guestContainer.read(crowdSyncProvider);
+          expect(guestState.isCalibrated, isTrue);
+          expect(
+            guestState.clockOffsetMs,
+            hostBootBaseMs - guestBootBaseMs,
+          );
+          expect(guestState.sessionStartHostMs, hostState.sessionStartHostMs);
+
+          hostMonoMs += 2500;
+          guestMonoMs += 2500;
+
+          final hostTiming = hostNotifier.buildTimingForPlayback();
+          final guestTiming = guestNotifier.buildTimingForPlayback();
+          expect(hostTiming, isNotNull);
+          expect(guestTiming, isNotNull);
+          expect(hostTiming!.slotIndex, 0);
+          expect(guestTiming!.slotIndex, 0);
+
+          final hostOffset = SyncedScrollMath.computeLocalScrollOffset(
+            timing: hostTiming,
+            direction: ScrollDirection.left,
+            velocityCellsPerSec: 12,
+            repeatWidthCells: 120,
+            repeatHeightCells: 20,
+            matrixRows: 20,
+          );
+          final guestOffset = SyncedScrollMath.computeLocalScrollOffset(
+            timing: guestTiming,
+            direction: ScrollDirection.left,
+            velocityCellsPerSec: 12,
+            repeatWidthCells: 120,
+            repeatHeightCells: 20,
+            matrixRows: 20,
+          );
+
+          expect(hostOffset.cellX, greaterThan(0.0));
+          expect(guestOffset.cellX, closeTo(hostOffset.cellX, 1e-6));
+          expect(guestOffset.cellY, closeTo(hostOffset.cellY, 1e-6));
+        } finally {
+          hostContainer.dispose();
+          guestContainer.dispose();
+          hostGateway.dispose();
+          guestGateway.dispose();
         }
       },
     );
