@@ -3,243 +3,42 @@ import 'dart:ui' as ui;
 
 import 'package:clock/clock.dart';
 import 'package:flutter/foundation.dart';
-import 'package:flutter/painting.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:led_banner_studio/core/clock/clock_provider.dart';
 import 'package:led_banner_studio/core/result/result.dart';
+import 'package:led_banner_studio/features/export/presentation/offscreen_frame_renderer.dart';
+import 'package:led_banner_studio/features/export/presentation/video_export_state.dart';
 import 'package:led_banner_studio/features/led_engine/domain/banner_config.dart';
 import 'package:led_banner_studio/features/led_engine/domain/smart_distance_calculator.dart';
-import 'package:led_banner_studio/features/led_engine/presentation/optical_led_painter.dart';
 import 'package:led_banner_studio/features/led_engine/rendering/glyph_matrix_rasterizer.dart';
 import 'package:led_banner_studio/features/led_engine/rendering/shader_bundle.dart';
 import 'package:led_banner_studio/services/export/video_export_gateway.dart';
-import 'package:led_banner_studio/theme/studio_tokens.dart';
+import 'package:meta/meta.dart';
 
-enum VideoExportPhase { idle, exporting, completed, cancelled, failed }
+export 'package:led_banner_studio/features/export/presentation/offscreen_frame_renderer.dart';
+export 'package:led_banner_studio/features/export/presentation/video_export_state.dart';
 
-@immutable
-final class VideoExportState {
-  const VideoExportState({
-    required this.phase,
-    required this.resolution,
-    required this.progress,
-    this.outputFilePath,
-    this.failure,
-  });
-
-  const VideoExportState.idle({
-    this.resolution = VideoExportResolution.hd720p,
-  })  : phase = VideoExportPhase.idle,
-        progress = 0.0,
-        outputFilePath = null,
-        failure = null;
-
-  final VideoExportPhase phase;
-  final VideoExportResolution resolution;
-  final double progress;
-  final String? outputFilePath;
-  final VideoExportFailure? failure;
-
-  VideoExportState copyWith({
-    VideoExportPhase? phase,
-    VideoExportResolution? resolution,
-    double? progress,
-    String? outputFilePath,
-    VideoExportFailure? failure,
-    bool clearOutput = false,
-    bool clearFailure = false,
-  }) {
-    return VideoExportState(
-      phase: phase ?? this.phase,
-      resolution: resolution ?? this.resolution,
-      progress: progress ?? this.progress,
-      outputFilePath:
-          clearOutput ? null : (outputFilePath ?? this.outputFilePath),
-      failure: clearFailure ? null : (failure ?? this.failure),
-    );
-  }
-
-  @override
-  bool operator ==(Object other) =>
-      identical(this, other) ||
-      other is VideoExportState &&
-          runtimeType == other.runtimeType &&
-          phase == other.phase &&
-          resolution == other.resolution &&
-          progress == other.progress &&
-          outputFilePath == other.outputFilePath &&
-          failure == other.failure;
-
-  @override
-  int get hashCode => Object.hash(
-        runtimeType,
-        phase,
-        resolution,
-        progress,
-        outputFilePath,
-        failure,
-      );
-}
-
-// ignore: one_member_abstracts, typed DI seam for offscreen frame rendering
-abstract interface class OffscreenFrameRenderer {
-  Future<Uint8List> renderFrame({
-    required BannerConfig config,
-    required ShaderBundle? shaders,
-    required VideoExportResolution resolution,
-    required double elapsedSeconds,
-    required bool includeWatermark,
-    RasterizedGlyphStrip? cachedStrip,
-    ui.FragmentShader? cachedShader,
-  });
-}
-
-final class SystemOffscreenFrameRenderer implements OffscreenFrameRenderer {
-  const SystemOffscreenFrameRenderer();
-
-  @override
-  Future<Uint8List> renderFrame({
-    required BannerConfig config,
-    required ShaderBundle? shaders,
-    required VideoExportResolution resolution,
-    required double elapsedSeconds,
-    required bool includeWatermark,
-    RasterizedGlyphStrip? cachedStrip,
-    ui.FragmentShader? cachedShader,
-  }) async {
-    final width = resolution.width;
-    final height = resolution.height;
-    final metrics = SmartDistanceCalculator.resolve(config);
-
-    RasterizedGlyphStrip? ownedStrip;
-    ui.FragmentShader? ownedShader;
-    try {
-      final strip = cachedStrip ??
-          (ownedStrip = await GlyphMatrixRasterizer.rasterize(
-            text: config.activeText,
-            matrixRows: metrics.matrixRows,
-            fontWeight: metrics.fontWeight,
-          ));
-      final shader = cachedShader ??
-          (ownedShader = shaders?.shaderFor(config.surfaceType));
-
-      final size = Size(width.toDouble(), height.toDouble());
-      final cellDp = height / metrics.matrixRows;
-      final deltaCells = cellDp > 0
-          ? (metrics.velocityDpPerSec * elapsedSeconds) / cellDp
-          : 0.0;
-      final (scrollCellX, scrollCellY) = switch (config.scrollDirection) {
-        ScrollDirection.left => (deltaCells, 0.0),
-        ScrollDirection.right => (-deltaCells, 0.0),
-        ScrollDirection.up => (0.0, deltaCells),
-        ScrollDirection.down => (0.0, -deltaCells),
-        ScrollDirection.staticCenter => (0.0, 0.0),
-      };
-
-      final scene = OpticalLedScene(
-        surfaceType: config.surfaceType,
-        dotMaskShape: config.dotMaskShape,
-        matrixRows: metrics.matrixRows,
-        scrollCellX: scrollCellX,
-        scrollCellY: scrollCellY,
-        beatLevel: 0,
-        isMirrored: config.isMirrored,
-        primaryColor: config.primaryColor,
-        secondaryColor: config.secondaryColor,
-        backgroundColor: metrics.effectiveBackgroundColor,
-        flapProgress: 0,
-        fallbackText: config.activeText,
-      );
-
-      final recorder = ui.PictureRecorder();
-      final canvas = Canvas(recorder, Offset.zero & size);
-      OpticalLedPainter(
-        scene: scene,
-        glyphImage: strip.image,
-        fragmentShader: shader,
-      ).paint(canvas, size);
-
-      if (includeWatermark) {
-        _paintWatermark(canvas, size);
-      }
-
-      final picture = recorder.endRecording();
-      try {
-        final image = await picture.toImage(width, height);
-        try {
-          final byteData = await image.toByteData(
-            // ignore: avoid_redundant_argument_values, explicit rawRgba format for encoder
-            format: ui.ImageByteFormat.rawRgba,
-          );
-          if (byteData == null) {
-            throw StateError(
-              'Failed to read rawRgba bytes from offscreen frame.',
-            );
-          }
-          return byteData.buffer.asUint8List(
-            byteData.offsetInBytes,
-            byteData.lengthInBytes,
-          );
-        } finally {
-          image.dispose();
-        }
-      } finally {
-        picture.dispose();
-      }
-    } finally {
-      ownedShader?.dispose();
-      ownedStrip?.dispose();
-    }
-  }
-
-  void _paintWatermark(Canvas canvas, Size size) {
-    final fontSize = (size.height * 0.028).clamp(14.0, 32.0);
-    final painter = TextPainter(
-      text: TextSpan(
-        text: 'LED Studio',
-        style: TextStyle(
-          color: StudioTokens.textPrimary.withOpacity(0.4),
-          fontSize: fontSize,
-          fontWeight: FontWeight.w600,
-          letterSpacing: 0.4,
-        ),
-      ),
-      textDirection: TextDirection.ltr,
-      maxLines: 1,
-    );
-    try {
-      painter.layout();
-      final offset = Offset(
-        size.width - painter.width - StudioTokens.spaceLg,
-        size.height - painter.height - StudioTokens.spaceLg,
-      );
-      painter.paint(canvas, offset);
-    } finally {
-      painter.dispose();
-    }
-  }
-}
-
+/// ViewModel coordinating offscreen MP4 rendering and hardware video encoding.
 class VideoExportNotifier extends Notifier<VideoExportState> {
   static const int _exportFps = 60;
   static const double _frameDeltaSeconds = 1.0 / _exportFps;
-
-  late VideoExportGateway _gateway;
-  late Clock _clock;
-  late OffscreenFrameRenderer _renderer;
+  static const double _frameLoopMaxProgress = 0.95;
 
   String? _activeSessionId;
   bool _cancelRequested = false;
   bool _isDisposed = false;
+
+  VideoExportGateway get _gateway => ref.read(videoExportGatewayProvider);
+  Clock get _clock => ref.read(clockProvider);
+  OffscreenFrameRenderer get _renderer =>
+      ref.read(offscreenFrameRendererProvider);
 
   @override
   VideoExportState build() {
     _isDisposed = false;
     _cancelRequested = false;
     _activeSessionId = null;
-    _gateway = ref.read(videoExportGatewayProvider);
-    _clock = ref.read(clockProvider);
-    _renderer = ref.read(offscreenFrameRendererProvider);
+    final gateway = ref.read(videoExportGatewayProvider);
 
     ref.onDispose(() {
       _isDisposed = true;
@@ -247,20 +46,21 @@ class VideoExportNotifier extends Notifier<VideoExportState> {
       final activeId = _activeSessionId;
       _activeSessionId = null;
       if (activeId != null) {
-        unawaited(_gateway.cancelSession(sessionId: activeId));
+        unawaited(gateway.cancelSession(sessionId: activeId));
       }
     });
 
     return const VideoExportState.idle();
   }
 
+  /// Updates the desired export [resolution] when not actively exporting.
   void selectResolution(VideoExportResolution resolution) {
-    if (_isDisposed || state.phase == VideoExportPhase.exporting) {
-      return;
-    }
+    if (_isDisposed || state.phase == VideoExportPhase.exporting) return;
     state = state.copyWith(resolution: resolution);
   }
 
+  /// Renders [frameCount] frames at 60fps and encodes them into an MP4 file.
+  @useResult
   Future<Result<String, VideoExportFailure>> exportBanner({
     required BannerConfig config,
     required VideoExportResolution resolution,
@@ -268,14 +68,11 @@ class VideoExportNotifier extends Notifier<VideoExportState> {
     ShaderBundle? shaders,
     int frameCount = 240,
   }) async {
-    if (_isDisposed) {
+    if (_isDisposed || frameCount <= 0) {
       return const Err(ExportEncoderUnavailable());
     }
     if (state.phase == VideoExportPhase.exporting) {
       return const Err(ExportCancelled());
-    }
-    if (frameCount <= 0) {
-      return const Err(ExportEncoderUnavailable());
     }
 
     final effectiveResolution =
@@ -294,153 +91,36 @@ class VideoExportNotifier extends Notifier<VideoExportState> {
       clearFailure: true,
     );
 
-    final fileName =
-        'led_banner_${_clock.now().toUtc().millisecondsSinceEpoch}.mp4';
-    final beginResult = await _gateway.beginSession(
-      width: effectiveResolution.width,
-      height: effectiveResolution.height,
-      fps: _exportFps,
-      outputFileName: fileName,
-    );
-
+    final sessionResult = await _beginExportSession(effectiveResolution);
     final String sessionId;
-    switch (beginResult) {
+    switch (sessionResult) {
       case Ok(:final value):
         sessionId = value;
       case Err(:final failure):
-        if (!_isDisposed) {
-          state = state.copyWith(
-            phase: VideoExportPhase.failed,
-            progress: 0,
-            failure: failure,
-          );
-        }
         return Err(failure);
     }
 
-    if (_isDisposed || _cancelRequested) {
-      await _gateway.cancelSession(sessionId: sessionId);
-      if (!_isDisposed) {
-        state = state.copyWith(
-          phase: VideoExportPhase.cancelled,
-          progress: 0,
-          clearFailure: true,
-        );
-      }
-      return const Err(ExportCancelled());
-    }
-
-    _activeSessionId = sessionId;
-    final metrics = SmartDistanceCalculator.resolve(config);
-    RasterizedGlyphStrip? cachedStrip;
-    ui.FragmentShader? cachedShader;
-    var sessionClosed = false;
-
-    try {
-      cachedStrip = await GlyphMatrixRasterizer.rasterize(
-        text: config.activeText,
-        matrixRows: metrics.matrixRows,
-        fontWeight: metrics.fontWeight,
-      );
-      cachedShader = shaders?.shaderFor(config.surfaceType);
-
-      for (var i = 0; i < frameCount; i++) {
-        if (_isDisposed || _cancelRequested) {
-          sessionClosed = true;
-          await _cancelActiveSessionIfNeeded(sessionId);
-          _markCancelledIfAlive();
-          return const Err(ExportCancelled());
-        }
-
-        final rgbaBytes = await _renderer.renderFrame(
-          config: config,
-          shaders: shaders,
-          resolution: effectiveResolution,
-          elapsedSeconds: i * _frameDeltaSeconds,
-          includeWatermark: includeWatermark,
-          cachedStrip: cachedStrip,
-          cachedShader: cachedShader,
-        );
-
-        if (_isDisposed || _cancelRequested) {
-          sessionClosed = true;
-          await _cancelActiveSessionIfNeeded(sessionId);
-          _markCancelledIfAlive();
-          return const Err(ExportCancelled());
-        }
-
-        final appendResult = await _gateway.appendRgbaFrame(
-          sessionId: sessionId,
-          rgbaBytes: rgbaBytes,
-        );
-
-        if (_isDisposed || _cancelRequested) {
-          sessionClosed = true;
-          await _cancelActiveSessionIfNeeded(sessionId);
-          _markCancelledIfAlive();
-          return const Err(ExportCancelled());
-        }
-
-        if (appendResult case Err(:final failure)) {
-          sessionClosed = true;
-          await _cancelActiveSessionIfNeeded(sessionId);
-          _markFailedIfAlive(failure);
-          return Err(failure);
-        }
-
-        state = state.copyWith(progress: (i + 1) / frameCount);
-      }
-
-      final finishResult = await _gateway.finishSession(sessionId: sessionId);
-      if (_isDisposed || _cancelRequested) {
-        sessionClosed = true;
-        await _cancelActiveSessionIfNeeded(sessionId);
-        _markCancelledIfAlive();
-        return const Err(ExportCancelled());
-      }
-
-      switch (finishResult) {
-        case Ok(:final value):
-          sessionClosed = true;
-          _activeSessionId = null;
-          state = state.copyWith(
-            phase: VideoExportPhase.completed,
-            progress: 1,
-            outputFilePath: value,
-            clearFailure: true,
-          );
-          return Ok(value);
-        case Err(:final failure):
-          sessionClosed = true;
-          await _cancelActiveSessionIfNeeded(sessionId);
-          _markFailedIfAlive(failure);
-          return Err(failure);
-      }
-    } finally {
-      cachedShader?.dispose();
-      cachedStrip?.dispose();
-      if (!sessionClosed) {
-        await _cancelActiveSessionIfNeeded(sessionId);
-      }
-    }
+    return _runExportWithCleanup(
+      sessionId: sessionId,
+      config: config,
+      resolution: effectiveResolution,
+      includeWatermark: includeWatermark,
+      shaders: shaders,
+      frameCount: frameCount,
+    );
   }
 
+  /// Cancels any active export and deletes temporary `.mp4.part` files.
   Future<void> cancelExport() async {
-    if (_isDisposed || state.phase != VideoExportPhase.exporting) {
-      return;
-    }
+    if (_isDisposed || state.phase != VideoExportPhase.exporting) return;
     _cancelRequested = true;
-    final activeId = _activeSessionId;
-    if (activeId != null) {
-      _activeSessionId = null;
-      await _gateway.cancelSession(sessionId: activeId);
-    }
+    await _cancelActiveSession();
   }
 
+  /// Opens the platform share sheet for the most recently completed export.
+  @useResult
   Future<Result<void, VideoExportFailure>> shareExportedVideo() async {
-    if (_isDisposed) {
-      return const Err(ExportEncoderUnavailable());
-    }
+    if (_isDisposed) return const Err(ExportEncoderUnavailable());
     final path = state.outputFilePath;
     if (path == null || path.isEmpty) {
       return const Err(ExportEncoderUnavailable());
@@ -448,45 +128,218 @@ class VideoExportNotifier extends Notifier<VideoExportState> {
     return _gateway.shareVideoFile(filePath: path);
   }
 
+  /// Resets export state back to idle when not actively exporting.
   void reset() {
-    if (_isDisposed || state.phase == VideoExportPhase.exporting) {
-      return;
-    }
+    if (_isDisposed || state.phase == VideoExportPhase.exporting) return;
     state = VideoExportState.idle(resolution: state.resolution);
   }
 
-  Future<void> _cancelActiveSessionIfNeeded(String sessionId) async {
-    if (_activeSessionId == sessionId) {
-      _activeSessionId = null;
-      await _gateway.cancelSession(sessionId: sessionId);
+  Future<Result<String, VideoExportFailure>> _beginExportSession(
+    VideoExportResolution resolution,
+  ) async {
+    final fileName =
+        'led_banner_${_clock.now().toUtc().millisecondsSinceEpoch}.mp4';
+    final beginResult = await _gateway.beginSession(
+      width: resolution.width,
+      height: resolution.height,
+      fps: _exportFps,
+      outputFileName: fileName,
+    );
+    switch (beginResult) {
+      case Ok(:final value):
+        if (_isDisposed || _cancelRequested) {
+          await _gateway.cancelSession(sessionId: value);
+          _markCancelledIfAlive();
+          return const Err(ExportCancelled());
+        }
+        _activeSessionId = value;
+        return Ok(value);
+      case Err(:final failure):
+        _markFailedIfAlive(failure);
+        return Err(failure);
     }
+  }
+
+  Future<Result<String, VideoExportFailure>> _runExportWithCleanup({
+    required String sessionId,
+    required BannerConfig config,
+    required VideoExportResolution resolution,
+    required bool includeWatermark,
+    required ShaderBundle? shaders,
+    required int frameCount,
+  }) async {
+    try {
+      return await _encodeAndFinalize(
+        sessionId: sessionId,
+        config: config,
+        resolution: resolution,
+        includeWatermark: includeWatermark,
+        shaders: shaders,
+        frameCount: frameCount,
+      );
+    } on Object catch (error, stackTrace) {
+      debugPrint('[VideoExportNotifier] $error\n$stackTrace');
+      return _failSession(const ExportEncoderUnavailable());
+    } finally {
+      if (_activeSessionId == sessionId) {
+        await _cancelActiveSession();
+      }
+    }
+  }
+
+  Future<Result<String, VideoExportFailure>> _encodeAndFinalize({
+    required String sessionId,
+    required BannerConfig config,
+    required VideoExportResolution resolution,
+    required bool includeWatermark,
+    required ShaderBundle? shaders,
+    required int frameCount,
+  }) async {
+    final metrics = SmartDistanceCalculator.resolve(config);
+    RasterizedGlyphStrip? cachedStrip;
+    ui.FragmentShader? cachedShader;
+
+    try {
+      cachedStrip = await GlyphMatrixRasterizer.rasterize(
+        text: config.activeText,
+        matrixRows: metrics.matrixRows,
+        fontWeight: metrics.fontWeight,
+      );
+      if (await _abortIfCancelled()) return const Err(ExportCancelled());
+
+      cachedShader = shaders?.shaderFor(config.surfaceType);
+
+      for (var i = 0; i < frameCount; i++) {
+        final frameResult = await _exportFrame(
+          sessionId: sessionId,
+          frameIndex: i,
+          frameCount: frameCount,
+          config: config,
+          resolution: resolution,
+          includeWatermark: includeWatermark,
+          shaders: shaders,
+          cachedStrip: cachedStrip,
+          cachedShader: cachedShader,
+        );
+        if (frameResult case Err(:final failure)) return Err(failure);
+      }
+
+      return await _finishExportSession(sessionId);
+    } finally {
+      cachedShader?.dispose();
+      cachedStrip?.dispose();
+    }
+  }
+
+  Future<Result<void, VideoExportFailure>> _exportFrame({
+    required String sessionId,
+    required int frameIndex,
+    required int frameCount,
+    required BannerConfig config,
+    required VideoExportResolution resolution,
+    required bool includeWatermark,
+    required ShaderBundle? shaders,
+    required RasterizedGlyphStrip cachedStrip,
+    required ui.FragmentShader? cachedShader,
+  }) async {
+    if (await _abortIfCancelled()) return const Err(ExportCancelled());
+
+    final rgbaBytes = await _renderer.renderFrame(
+      config: config,
+      shaders: shaders,
+      resolution: resolution,
+      elapsedSeconds: frameIndex * _frameDeltaSeconds,
+      includeWatermark: includeWatermark,
+      cachedStrip: cachedStrip,
+      cachedShader: cachedShader,
+    );
+    if (await _abortIfCancelled()) return const Err(ExportCancelled());
+
+    final appendResult = await _gateway.appendRgbaFrame(
+      sessionId: sessionId,
+      rgbaBytes: rgbaBytes,
+    );
+    if (await _abortIfCancelled()) return const Err(ExportCancelled());
+
+    switch (appendResult) {
+      case Ok():
+        state = state.copyWith(
+          progress: _frameLoopMaxProgress * (frameIndex + 1) / frameCount,
+        );
+        return const Ok(null);
+      case Err(:final failure):
+        return _failSession(failure);
+    }
+  }
+
+  Future<Result<String, VideoExportFailure>> _finishExportSession(
+    String sessionId,
+  ) async {
+    final finishResult = await _gateway.finishSession(sessionId: sessionId);
+    if (await _abortIfCancelled()) return const Err(ExportCancelled());
+
+    switch (finishResult) {
+      case Ok(:final value):
+        _activeSessionId = null;
+        state = state.copyWith(
+          phase: VideoExportPhase.completed,
+          progress: 1,
+          outputFilePath: value,
+          clearFailure: true,
+        );
+        return Ok(value);
+      case Err(:final failure):
+        return _failSession(failure);
+    }
+  }
+
+  Future<bool> _abortIfCancelled() async {
+    if (!_isDisposed && !_cancelRequested) return false;
+    await _cancelActiveSession();
+    _markCancelledIfAlive();
+    return true;
+  }
+
+  Future<Err<T, VideoExportFailure>> _failSession<T>(
+    VideoExportFailure failure,
+  ) async {
+    await _cancelActiveSession();
+    _markFailedIfAlive(failure);
+    return Err<T, VideoExportFailure>(failure);
+  }
+
+  Future<void> _cancelActiveSession() async {
+    final activeId = _activeSessionId;
+    if (activeId == null) return;
+    _activeSessionId = null;
+    await _gateway.cancelSession(sessionId: activeId);
   }
 
   void _markCancelledIfAlive() {
-    if (!_isDisposed) {
-      state = state.copyWith(
-        phase: VideoExportPhase.cancelled,
-        progress: 0,
-        clearFailure: true,
-      );
-    }
+    if (_isDisposed) return;
+    state = state.copyWith(
+      phase: VideoExportPhase.cancelled,
+      progress: 0,
+      clearFailure: true,
+    );
   }
 
   void _markFailedIfAlive(VideoExportFailure failure) {
-    if (!_isDisposed) {
-      state = state.copyWith(
-        phase: VideoExportPhase.failed,
-        progress: 0,
-        failure: failure,
-      );
-    }
+    if (_isDisposed) return;
+    state = state.copyWith(
+      phase: VideoExportPhase.failed,
+      progress: 0,
+      failure: failure,
+    );
   }
 }
 
+/// DI provider for [OffscreenFrameRenderer].
 final offscreenFrameRendererProvider = Provider<OffscreenFrameRenderer>(
   (ref) => const SystemOffscreenFrameRenderer(),
 );
 
+/// Riverpod [NotifierProvider] managing MP4 video export state.
 final videoExportProvider =
     NotifierProvider<VideoExportNotifier, VideoExportState>(
   VideoExportNotifier.new,
