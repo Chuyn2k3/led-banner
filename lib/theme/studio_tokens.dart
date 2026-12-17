@@ -1,18 +1,25 @@
 import 'package:flutter/painting.dart';
 
 abstract final class StudioTokens {
-  // Semantic iOS Dark Studio Palette
+  // Locket Elevated Dark Studio Palette + Electric Cyan & Gold Pro
   static const Color canvasPureBlack = Color(0xFF000000);
-  static const Color surfacePrimary = Color(0xFF121214);
-  static const Color surfaceElevated = Color(0xFF1C1C1E);
-  static const Color surfaceControl = Color(0xFF2C2C2E);
-  static const Color borderHairline = Color.fromRGBO(255, 255, 255, 0.09);
-  static const Color borderActive = Color.fromRGBO(255, 255, 255, 0.34);
+  static const Color surfacePrimary = Color(0xFF0A0B0F);
+  static const Color surfaceElevated = Color(0xFF161820);
+  static const Color surfaceControl = Color(0xFF222531);
+  static const Color borderHairline = Color.fromRGBO(255, 255, 255, 0.11);
+  static const Color borderActive = Color(0xFF00E5FF);
   static const Color textPrimary = Color(0xFFF5F5F7);
-  static const Color textSecondary = Color(0xFF8E8E93);
-  static const Color actionPrimaryBg = Color(0xFFF5F5F7);
-  static const Color actionPrimaryFg = Color(0xFF000000);
-  static const Color accentSignal = Color(0xFF0A84FF);
+  static const Color textSecondary = Color(0xFF9498A6);
+  static const Color actionPrimaryBg = Color(0xFF00E5FF);
+  static const Color actionPrimaryFg = Color(0xFF04070B);
+  static const Color accentSignal = Color(0xFF00E5FF);
+  static const Color accentSurfaceTint = Color.fromRGBO(0, 229, 255, 0.14);
+  static const Color accentPro = Color(0xFFFFB800);
+  static const Color accentProFg = Color(0xFF0A0800);
+  static const Color accentProTint = Color.fromRGBO(255, 184, 0, 0.16);
+  static const Color shadowAmbient = Color.fromRGBO(0, 0, 0, 0.55);
+  static const Color shadowAccentGlow = Color.fromRGBO(0, 229, 255, 0.28);
+  static const Color shadowProGlow = Color.fromRGBO(255, 184, 0, 0.26);
   static const Color glyphMaskWhite = Color(0xFFFFFFFF);
 
   // Curated High-Luminance LED Swatches
@@ -32,10 +39,24 @@ abstract final class StudioTokens {
   static const double spaceLg = 20;
   static const double minTapTarget = 44;
 
-  static const BorderRadius radiusSm = BorderRadius.all(Radius.circular(8));
-  static const BorderRadius radiusMd = BorderRadius.all(Radius.circular(12));
-  static const BorderRadius radiusLg = BorderRadius.all(Radius.circular(16));
+  static const BorderRadius radiusSm = BorderRadius.all(Radius.circular(14));
+  static const BorderRadius radiusMd = BorderRadius.all(Radius.circular(20));
+  static const BorderRadius radiusLg = BorderRadius.all(Radius.circular(26));
+  static const BorderRadius radiusXl = BorderRadius.all(Radius.circular(30));
   static const BorderRadius radiusPill = BorderRadius.all(Radius.circular(999));
+
+  // Reusable Elevation Shadows
+  static const List<BoxShadow> cardElevationShadows = [
+    BoxShadow(color: shadowAmbient, blurRadius: 18, offset: Offset(0, 8)),
+  ];
+  static const List<BoxShadow> primaryGlowShadows = [
+    BoxShadow(color: shadowAccentGlow, blurRadius: 16, offset: Offset(0, 6)),
+    BoxShadow(color: shadowAmbient, blurRadius: 10, offset: Offset(0, 4)),
+  ];
+  static const List<BoxShadow> proGlowShadows = [
+    BoxShadow(color: shadowProGlow, blurRadius: 16, offset: Offset(0, 6)),
+    BoxShadow(color: shadowAmbient, blurRadius: 10, offset: Offset(0, 4)),
+  ];
 
   // Motion
   static const Duration fastMotion = Duration(milliseconds: 160);

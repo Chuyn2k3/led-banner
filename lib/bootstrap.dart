@@ -65,8 +65,14 @@ Future<void> bootstrap() async {
   final adGateway = SystemAdGateway();
   final videoExportGateway = SystemVideoExportGateway();
 
+  const forceFreeGates = bool.fromEnvironment(
+    'LED_STUDIO_FORCE_FREE_GATES',
+  );
+  const debugUnlockAllPro = kDebugMode && !forceFreeGates;
+
   final container = ProviderContainer(
     overrides: [
+      debugUnlockAllProProvider.overrideWithValue(debugUnlockAllPro),
       shaderBundleProvider.overrideWithValue(shaders),
       clockProvider.overrideWithValue(clock),
       monotonicClockProvider.overrideWithValue(monotonicClock),

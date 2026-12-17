@@ -15,6 +15,13 @@ final class StudioThemeExtension extends ThemeExtension<StudioThemeExtension> {
     required this.actionPrimaryBg,
     required this.actionPrimaryFg,
     required this.accentSignal,
+    required this.accentSurfaceTint,
+    required this.accentPro,
+    required this.accentProFg,
+    required this.accentProTint,
+    required this.shadowAmbient,
+    required this.shadowAccentGlow,
+    required this.shadowProGlow,
   });
 
   static const StudioThemeExtension dark = StudioThemeExtension(
@@ -29,6 +36,13 @@ final class StudioThemeExtension extends ThemeExtension<StudioThemeExtension> {
     actionPrimaryBg: StudioTokens.actionPrimaryBg,
     actionPrimaryFg: StudioTokens.actionPrimaryFg,
     accentSignal: StudioTokens.accentSignal,
+    accentSurfaceTint: StudioTokens.accentSurfaceTint,
+    accentPro: StudioTokens.accentPro,
+    accentProFg: StudioTokens.accentProFg,
+    accentProTint: StudioTokens.accentProTint,
+    shadowAmbient: StudioTokens.shadowAmbient,
+    shadowAccentGlow: StudioTokens.shadowAccentGlow,
+    shadowProGlow: StudioTokens.shadowProGlow,
   );
 
   final Color canvasPureBlack;
@@ -42,6 +56,13 @@ final class StudioThemeExtension extends ThemeExtension<StudioThemeExtension> {
   final Color actionPrimaryBg;
   final Color actionPrimaryFg;
   final Color accentSignal;
+  final Color accentSurfaceTint;
+  final Color accentPro;
+  final Color accentProFg;
+  final Color accentProTint;
+  final Color shadowAmbient;
+  final Color shadowAccentGlow;
+  final Color shadowProGlow;
 
   static StudioThemeExtension of(BuildContext context) {
     final ext = Theme.of(context).extension<StudioThemeExtension>();
@@ -66,6 +87,13 @@ final class StudioThemeExtension extends ThemeExtension<StudioThemeExtension> {
     Color? actionPrimaryBg,
     Color? actionPrimaryFg,
     Color? accentSignal,
+    Color? accentSurfaceTint,
+    Color? accentPro,
+    Color? accentProFg,
+    Color? accentProTint,
+    Color? shadowAmbient,
+    Color? shadowAccentGlow,
+    Color? shadowProGlow,
   }) {
     return StudioThemeExtension(
       canvasPureBlack: canvasPureBlack ?? this.canvasPureBlack,
@@ -79,6 +107,13 @@ final class StudioThemeExtension extends ThemeExtension<StudioThemeExtension> {
       actionPrimaryBg: actionPrimaryBg ?? this.actionPrimaryBg,
       actionPrimaryFg: actionPrimaryFg ?? this.actionPrimaryFg,
       accentSignal: accentSignal ?? this.accentSignal,
+      accentSurfaceTint: accentSurfaceTint ?? this.accentSurfaceTint,
+      accentPro: accentPro ?? this.accentPro,
+      accentProFg: accentProFg ?? this.accentProFg,
+      accentProTint: accentProTint ?? this.accentProTint,
+      shadowAmbient: shadowAmbient ?? this.shadowAmbient,
+      shadowAccentGlow: shadowAccentGlow ?? this.shadowAccentGlow,
+      shadowProGlow: shadowProGlow ?? this.shadowProGlow,
     );
   }
 
@@ -89,17 +124,41 @@ final class StudioThemeExtension extends ThemeExtension<StudioThemeExtension> {
   ) {
     if (other is! StudioThemeExtension) return this;
     return StudioThemeExtension(
-      canvasPureBlack: Color.lerp(canvasPureBlack, other.canvasPureBlack, t)!,
-      surfacePrimary: Color.lerp(surfacePrimary, other.surfacePrimary, t)!,
-      surfaceElevated: Color.lerp(surfaceElevated, other.surfaceElevated, t)!,
-      surfaceControl: Color.lerp(surfaceControl, other.surfaceControl, t)!,
-      borderHairline: Color.lerp(borderHairline, other.borderHairline, t)!,
-      borderActive: Color.lerp(borderActive, other.borderActive, t)!,
-      textPrimary: Color.lerp(textPrimary, other.textPrimary, t)!,
-      textSecondary: Color.lerp(textSecondary, other.textSecondary, t)!,
-      actionPrimaryBg: Color.lerp(actionPrimaryBg, other.actionPrimaryBg, t)!,
-      actionPrimaryFg: Color.lerp(actionPrimaryFg, other.actionPrimaryFg, t)!,
-      accentSignal: Color.lerp(accentSignal, other.accentSignal, t)!,
+      canvasPureBlack: Color.lerp(canvasPureBlack, other.canvasPureBlack, t) ??
+          canvasPureBlack,
+      surfacePrimary:
+          Color.lerp(surfacePrimary, other.surfacePrimary, t) ?? surfacePrimary,
+      surfaceElevated: Color.lerp(surfaceElevated, other.surfaceElevated, t) ??
+          surfaceElevated,
+      surfaceControl:
+          Color.lerp(surfaceControl, other.surfaceControl, t) ?? surfaceControl,
+      borderHairline:
+          Color.lerp(borderHairline, other.borderHairline, t) ?? borderHairline,
+      borderActive:
+          Color.lerp(borderActive, other.borderActive, t) ?? borderActive,
+      textPrimary: Color.lerp(textPrimary, other.textPrimary, t) ?? textPrimary,
+      textSecondary:
+          Color.lerp(textSecondary, other.textSecondary, t) ?? textSecondary,
+      actionPrimaryBg: Color.lerp(actionPrimaryBg, other.actionPrimaryBg, t) ??
+          actionPrimaryBg,
+      actionPrimaryFg: Color.lerp(actionPrimaryFg, other.actionPrimaryFg, t) ??
+          actionPrimaryFg,
+      accentSignal:
+          Color.lerp(accentSignal, other.accentSignal, t) ?? accentSignal,
+      accentSurfaceTint:
+          Color.lerp(accentSurfaceTint, other.accentSurfaceTint, t) ??
+              accentSurfaceTint,
+      accentPro: Color.lerp(accentPro, other.accentPro, t) ?? accentPro,
+      accentProFg: Color.lerp(accentProFg, other.accentProFg, t) ?? accentProFg,
+      accentProTint:
+          Color.lerp(accentProTint, other.accentProTint, t) ?? accentProTint,
+      shadowAmbient:
+          Color.lerp(shadowAmbient, other.shadowAmbient, t) ?? shadowAmbient,
+      shadowAccentGlow:
+          Color.lerp(shadowAccentGlow, other.shadowAccentGlow, t) ??
+              shadowAccentGlow,
+      shadowProGlow:
+          Color.lerp(shadowProGlow, other.shadowProGlow, t) ?? shadowProGlow,
     );
   }
 }
@@ -111,7 +170,7 @@ ThemeData buildStudioDarkTheme() {
     // ignore: avoid_redundant_argument_values, keeps semantic token bound if value changes
     onPrimary: StudioTokens.actionPrimaryFg,
     secondary: StudioTokens.accentSignal,
-    onSecondary: StudioTokens.textPrimary,
+    onSecondary: StudioTokens.actionPrimaryFg,
     onSurface: StudioTokens.textPrimary,
   );
 

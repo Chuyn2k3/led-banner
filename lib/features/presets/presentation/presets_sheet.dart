@@ -22,7 +22,7 @@ final savedBannersProvider = StreamProvider.autoDispose<List<SavedBanner>>(
 
 enum _PresetsTab { templates, saved }
 
-/// Opens the iOS dark studio modal sheet for Templates and Saved Banners.
+/// Opens the Locket dark studio modal sheet for Templates and Saved Banners.
 Future<void> showPresetsSheet(BuildContext context) {
   final theme = StudioThemeExtension.of(context);
   return showModalBottomSheet<void>(
@@ -30,8 +30,11 @@ Future<void> showPresetsSheet(BuildContext context) {
     isScrollControlled: true,
     useSafeArea: true,
     backgroundColor: theme.surfaceElevated,
-    shape: const RoundedRectangleBorder(
-      borderRadius: BorderRadius.vertical(top: Radius.circular(16)),
+    shape: RoundedRectangleBorder(
+      borderRadius: BorderRadius.only(
+        topLeft: StudioTokens.radiusXl.topLeft,
+        topRight: StudioTokens.radiusXl.topRight,
+      ),
     ),
     builder: (context) => const PresetsSheet(),
   );
@@ -142,6 +145,8 @@ class _PresetsSheetState extends ConsumerState<PresetsSheet> {
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
+                const _SheetDragHandle(),
+                const SizedBox(height: StudioTokens.spaceSm),
                 _PresetsHeader(
                   title: l10n.presetsAction,
                   onClose: () => Navigator.of(context).pop(),
@@ -178,6 +183,24 @@ class _PresetsSheetState extends ConsumerState<PresetsSheet> {
             ),
           ),
         ),
+      ),
+    );
+  }
+}
+
+class _SheetDragHandle extends StatelessWidget {
+  const _SheetDragHandle();
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = StudioThemeExtension.of(context);
+    return Center(
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          color: theme.borderActive.withAlpha(115),
+          borderRadius: StudioTokens.radiusPill,
+        ),
+        child: const SizedBox(width: 40, height: 4),
       ),
     );
   }
@@ -234,36 +257,83 @@ class _PresetsSegmentedTabs extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
-    return CupertinoSlidingSegmentedControl<_PresetsTab>(
-      backgroundColor: theme.canvasPureBlack,
-      thumbColor: theme.surfaceControl,
-      groupValue: activeTab,
-      onValueChanged: (next) {
-        if (next != null) onChanged(next);
-      },
-      children: {
-        _PresetsTab.templates: _TabLabel(label: l10n.templatesTab),
-        _PresetsTab.saved: _TabLabel(label: l10n.savedTab),
-      },
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: theme.surfacePrimary,
+        borderRadius: StudioTokens.radiusMd,
+        border: Border.all(color: theme.borderHairline),
+      ),
+      child: Padding(
+        padding: const EdgeInsetsDirectional.all(4),
+        child: Row(
+          children: [
+            Expanded(
+              child: _SegmentTabButton(
+                label: l10n.templatesTab,
+                isSelected: activeTab == _PresetsTab.templates,
+                onTap: () => onChanged(_PresetsTab.templates),
+              ),
+            ),
+            Expanded(
+              child: _SegmentTabButton(
+                label: l10n.savedTab,
+                isSelected: activeTab == _PresetsTab.saved,
+                onTap: () => onChanged(_PresetsTab.saved),
+              ),
+            ),
+          ],
+        ),
+      ),
     );
   }
 }
 
-class _TabLabel extends StatelessWidget {
-  const _TabLabel({required this.label});
+class _SegmentTabButton extends StatelessWidget {
+  const _SegmentTabButton({
+    required this.label,
+    required this.isSelected,
+    required this.onTap,
+  });
 
   final String label;
+  final bool isSelected;
+  final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
     final theme = StudioThemeExtension.of(context);
-    return ConstrainedBox(
-      constraints: const BoxConstraints(minHeight: StudioTokens.minTapTarget),
-      child: Center(
-        child: Text(
-          label,
-          textAlign: TextAlign.center,
-          style: TextStyle(color: theme.textPrimary, fontSize: 13),
+    return Semantics(
+      button: true,
+      selected: isSelected,
+      label: label,
+      child: Material(
+        color: isSelected ? theme.accentSurfaceTint : Colors.transparent,
+        shape: RoundedRectangleBorder(
+          borderRadius: StudioTokens.radiusSm,
+          side: BorderSide(
+            color: isSelected ? theme.borderActive : Colors.transparent,
+          ),
+        ),
+        child: InkWell(
+          borderRadius: StudioTokens.radiusSm,
+          onTap: onTap,
+          child: ConstrainedBox(
+            constraints:
+                const BoxConstraints(minHeight: StudioTokens.minTapTarget),
+            child: ExcludeSemantics(
+              child: Center(
+                child: Text(
+                  label,
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    color: isSelected ? theme.textPrimary : theme.textSecondary,
+                    fontSize: 13,
+                    fontWeight: isSelected ? FontWeight.w700 : FontWeight.w500,
+                  ),
+                ),
+              ),
+            ),
+          ),
         ),
       ),
     );
@@ -325,64 +395,70 @@ class _TemplateTile extends StatelessWidget {
     return Semantics(
       button: true,
       label: title,
-      child: Material(
-        color: theme.surfaceControl,
-        shape: RoundedRectangleBorder(
+      child: DecoratedBox(
+        decoration: const BoxDecoration(
           borderRadius: StudioTokens.radiusMd,
-          side: BorderSide(color: theme.borderHairline),
+          boxShadow: StudioTokens.cardElevationShadows,
         ),
-        child: InkWell(
-          borderRadius: StudioTokens.radiusMd,
-          onTap: onTap,
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(
-              minWidth: StudioTokens.minTapTarget,
-              minHeight: StudioTokens.minTapTarget,
-            ),
-            child: Padding(
-              padding: const EdgeInsetsDirectional.symmetric(
-                horizontal: StudioTokens.spaceMd,
-                vertical: StudioTokens.spaceSm,
+        child: Material(
+          color: theme.surfaceControl,
+          shape: RoundedRectangleBorder(
+            borderRadius: StudioTokens.radiusMd,
+            side: BorderSide(color: theme.borderHairline),
+          ),
+          child: InkWell(
+            borderRadius: StudioTokens.radiusMd,
+            onTap: onTap,
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(
+                minWidth: StudioTokens.minTapTarget,
+                minHeight: StudioTokens.minTapTarget,
               ),
-              child: ExcludeSemantics(
-                child: Row(
-                  children: [
-                    DecoratedBox(
-                      decoration: BoxDecoration(
-                        color: accentColor,
-                        shape: BoxShape.circle,
+              child: Padding(
+                padding: const EdgeInsetsDirectional.symmetric(
+                  horizontal: StudioTokens.spaceMd,
+                  vertical: StudioTokens.spaceSm,
+                ),
+                child: ExcludeSemantics(
+                  child: Row(
+                    children: [
+                      DecoratedBox(
+                        decoration: BoxDecoration(
+                          color: accentColor,
+                          shape: BoxShape.circle,
+                        ),
+                        child: const SizedBox(width: 10, height: 10),
                       ),
-                      child: const SizedBox(width: 10, height: 10),
-                    ),
-                    const SizedBox(width: StudioTokens.spaceSm),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            title,
-                            style: TextStyle(
-                              color: theme.textPrimary,
-                              fontSize: 14,
-                              fontWeight: FontWeight.w600,
+                      const SizedBox(width: StudioTokens.spaceSm),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              title,
+                              style: TextStyle(
+                                color: theme.textPrimary,
+                                fontSize: 14,
+                                fontWeight: FontWeight.w600,
+                              ),
                             ),
-                          ),
-                          Text(
-                            previewText,
-                            style: TextStyle(
-                              color: theme.textSecondary,
-                              fontSize: 12,
+                            Text(
+                              previewText,
+                              style: TextStyle(
+                                color: theme.textSecondary,
+                                fontSize: 12,
+                              ),
                             ),
-                          ),
-                        ],
+                          ],
+                        ),
                       ),
-                    ),
-                    Icon(
-                      CupertinoIcons.forward,
-                      size: 16,
-                      color: theme.textSecondary,
-                    ),
-                  ],
+                      Icon(
+                        CupertinoIcons.forward,
+                        size: 16,
+                        color: theme.textSecondary,
+                      ),
+                    ],
+                  ),
                 ),
               ),
             ),
@@ -483,44 +559,50 @@ class _SaveCurrentButton extends StatelessWidget {
       button: true,
       enabled: !isSaving,
       label: l10n.saveCurrentAction,
-      child: Material(
-        color: theme.actionPrimaryBg,
-        borderRadius: StudioTokens.radiusMd,
-        child: InkWell(
-          borderRadius: StudioTokens.radiusMd,
-          onTap: isSaving ? null : onPressed,
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(
-              minWidth: StudioTokens.minTapTarget,
-              minHeight: StudioTokens.minTapTarget,
-            ),
-            child: Padding(
-              padding: const EdgeInsetsDirectional.symmetric(
-                horizontal: StudioTokens.spaceMd,
-                vertical: StudioTokens.spaceSm,
+      child: DecoratedBox(
+        decoration: const BoxDecoration(
+          borderRadius: StudioTokens.radiusPill,
+          boxShadow: StudioTokens.primaryGlowShadows,
+        ),
+        child: Material(
+          color: theme.actionPrimaryBg,
+          borderRadius: StudioTokens.radiusPill,
+          child: InkWell(
+            borderRadius: StudioTokens.radiusPill,
+            onTap: isSaving ? null : onPressed,
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(
+                minWidth: StudioTokens.minTapTarget,
+                minHeight: StudioTokens.minTapTarget,
               ),
-              child: ExcludeSemantics(
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    Icon(
-                      CupertinoIcons.bookmark_fill,
-                      size: 15,
-                      color: theme.actionPrimaryFg,
-                    ),
-                    const SizedBox(width: StudioTokens.spaceXs),
-                    Flexible(
-                      child: Text(
-                        l10n.saveCurrentAction,
-                        textAlign: TextAlign.center,
-                        style: TextStyle(
-                          color: theme.actionPrimaryFg,
-                          fontSize: 14,
-                          fontWeight: FontWeight.w700,
+              child: Padding(
+                padding: const EdgeInsetsDirectional.symmetric(
+                  horizontal: StudioTokens.spaceMd,
+                  vertical: StudioTokens.spaceSm,
+                ),
+                child: ExcludeSemantics(
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      Icon(
+                        CupertinoIcons.bookmark_fill,
+                        size: 15,
+                        color: theme.actionPrimaryFg,
+                      ),
+                      const SizedBox(width: StudioTokens.spaceXs),
+                      Flexible(
+                        child: Text(
+                          l10n.saveCurrentAction,
+                          textAlign: TextAlign.center,
+                          style: TextStyle(
+                            color: theme.actionPrimaryFg,
+                            fontSize: 14,
+                            fontWeight: FontWeight.w800,
+                          ),
                         ),
                       ),
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
               ),
             ),
@@ -542,7 +624,7 @@ class _SavedErrorBanner extends StatelessWidget {
     return DecoratedBox(
       decoration: BoxDecoration(
         color: theme.surfaceControl,
-        borderRadius: StudioTokens.radiusSm,
+        borderRadius: StudioTokens.radiusMd,
         border: Border.all(color: theme.borderActive),
       ),
       child: Padding(
@@ -607,77 +689,100 @@ class _SavedBannerTile extends StatelessWidget {
     final theme = StudioThemeExtension.of(context);
     final l10n = AppLocalizations.of(context);
 
-    return Material(
-      color: theme.surfaceControl,
-      shape: RoundedRectangleBorder(
+    return DecoratedBox(
+      decoration: const BoxDecoration(
         borderRadius: StudioTokens.radiusMd,
-        side: BorderSide(
-          color: banner.isPinned ? theme.borderActive : theme.borderHairline,
+        boxShadow: StudioTokens.cardElevationShadows,
+      ),
+      child: Material(
+        color: banner.isPinned ? theme.accentSurfaceTint : theme.surfaceControl,
+        shape: RoundedRectangleBorder(
+          borderRadius: StudioTokens.radiusMd,
+          side: BorderSide(
+            color: banner.isPinned ? theme.borderActive : theme.borderHairline,
+            width: banner.isPinned ? 1.5 : 1,
+          ),
+        ),
+        child: ConstrainedBox(
+          constraints:
+              const BoxConstraints(minHeight: StudioTokens.minTapTarget),
+          child: Row(
+            children: [
+              Expanded(
+                child: _BannerTitleButton(title: banner.title, onTap: onTap),
+              ),
+              IconButton(
+                tooltip: banner.isPinned ? l10n.unpinAction : l10n.pinAction,
+                constraints: const BoxConstraints(
+                  minWidth: StudioTokens.minTapTarget,
+                  minHeight: StudioTokens.minTapTarget,
+                ),
+                icon: Icon(
+                  banner.isPinned
+                      ? CupertinoIcons.pin_fill
+                      : CupertinoIcons.pin,
+                  size: 18,
+                  color: banner.isPinned
+                      ? theme.accentSignal
+                      : theme.textSecondary,
+                ),
+                onPressed: onTogglePin,
+              ),
+              IconButton(
+                tooltip: l10n.deleteAction,
+                constraints: const BoxConstraints(
+                  minWidth: StudioTokens.minTapTarget,
+                  minHeight: StudioTokens.minTapTarget,
+                ),
+                icon: Icon(
+                  CupertinoIcons.trash,
+                  size: 18,
+                  color: theme.textSecondary,
+                ),
+                onPressed: onDelete,
+              ),
+            ],
+          ),
         ),
       ),
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(minHeight: StudioTokens.minTapTarget),
-        child: Row(
-          children: [
-            Expanded(
-              child: Semantics(
-                button: true,
-                label: banner.title,
-                child: InkWell(
-                  borderRadius: StudioTokens.radiusMd,
-                  onTap: onTap,
-                  child: ConstrainedBox(
-                    constraints: const BoxConstraints(
-                      minHeight: StudioTokens.minTapTarget,
-                    ),
-                    child: Padding(
-                      padding: const EdgeInsetsDirectional.symmetric(
-                        horizontal: StudioTokens.spaceMd,
-                        vertical: StudioTokens.spaceSm,
-                      ),
-                      child: ExcludeSemantics(
-                        child: Text(
-                          banner.title,
-                          style: TextStyle(
-                            color: theme.textPrimary,
-                            fontSize: 14,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
+    );
+  }
+}
+
+class _BannerTitleButton extends StatelessWidget {
+  const _BannerTitleButton({required this.title, required this.onTap});
+
+  final String title;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = StudioThemeExtension.of(context);
+    return Semantics(
+      button: true,
+      label: title,
+      child: InkWell(
+        borderRadius: StudioTokens.radiusMd,
+        onTap: onTap,
+        child: ConstrainedBox(
+          constraints:
+              const BoxConstraints(minHeight: StudioTokens.minTapTarget),
+          child: Padding(
+            padding: const EdgeInsetsDirectional.symmetric(
+              horizontal: StudioTokens.spaceMd,
+              vertical: StudioTokens.spaceSm,
+            ),
+            child: ExcludeSemantics(
+              child: Text(
+                title,
+                style: TextStyle(
+                  color: theme.textPrimary,
+                  fontSize: 14,
+                  fontWeight: FontWeight.w600,
                 ),
               ),
             ),
-            IconButton(
-              tooltip: banner.isPinned ? l10n.unpinAction : l10n.pinAction,
-              constraints: const BoxConstraints(
-                minWidth: StudioTokens.minTapTarget,
-                minHeight: StudioTokens.minTapTarget,
-              ),
-              icon: Icon(
-                banner.isPinned ? CupertinoIcons.pin_fill : CupertinoIcons.pin,
-                size: 18,
-                color:
-                    banner.isPinned ? theme.accentSignal : theme.textSecondary,
-              ),
-              onPressed: onTogglePin,
-            ),
-            IconButton(
-              tooltip: l10n.deleteAction,
-              constraints: const BoxConstraints(
-                minWidth: StudioTokens.minTapTarget,
-                minHeight: StudioTokens.minTapTarget,
-              ),
-              icon: Icon(
-                CupertinoIcons.trash,
-                size: 18,
-                color: theme.textSecondary,
-              ),
-              onPressed: onDelete,
-            ),
-          ],
+          ),
         ),
       ),
     );

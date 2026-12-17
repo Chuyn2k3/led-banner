@@ -81,50 +81,60 @@ class _QuickPill extends StatelessWidget {
       button: true,
       selected: isSelected,
       label: label,
-      child: Material(
-        color: isSelected ? theme.surfaceControl : theme.surfaceElevated,
-        shape: RoundedRectangleBorder(
-          borderRadius: StudioTokens.radiusSm,
-          side: BorderSide(
-            color: isSelected ? theme.borderActive : theme.borderHairline,
-          ),
+      child: DecoratedBox(
+        decoration: const BoxDecoration(
+          borderRadius: StudioTokens.radiusPill,
+          boxShadow: StudioTokens.cardElevationShadows,
         ),
-        child: InkWell(
-          borderRadius: StudioTokens.radiusSm,
-          onTap: onTap,
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(
-              minWidth: StudioTokens.minTapTarget,
-              minHeight: StudioTokens.minTapTarget,
+        child: Material(
+          color: isSelected ? theme.accentSurfaceTint : theme.surfaceElevated,
+          shape: RoundedRectangleBorder(
+            borderRadius: StudioTokens.radiusPill,
+            side: BorderSide(
+              color: isSelected ? theme.borderActive : theme.borderHairline,
+              width: isSelected ? 1.5 : 1,
             ),
-            child: Padding(
-              padding: const EdgeInsetsDirectional.symmetric(
-                horizontal: StudioTokens.spaceMd,
+          ),
+          child: InkWell(
+            borderRadius: StudioTokens.radiusPill,
+            onTap: onTap,
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(
+                minWidth: StudioTokens.minTapTarget,
+                minHeight: StudioTokens.minTapTarget,
               ),
-              child: ExcludeSemantics(
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Icon(
-                      icon,
-                      size: 15,
-                      color:
-                          isSelected ? theme.textPrimary : theme.textSecondary,
-                    ),
-                    const SizedBox(width: StudioTokens.spaceXs),
-                    Text(
-                      label,
-                      style: TextStyle(
+              child: Padding(
+                padding: const EdgeInsetsDirectional.symmetric(
+                  horizontal: StudioTokens.spaceMd,
+                ),
+                child: ExcludeSemantics(
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(
+                        icon,
+                        size: 15,
                         color: isSelected
-                            ? theme.textPrimary
+                            ? theme.accentSignal
                             : theme.textSecondary,
-                        fontSize: 13,
-                        fontWeight:
-                            isSelected ? FontWeight.w600 : FontWeight.w500,
-                        fontFeatures: const [FontFeature.tabularFigures()],
                       ),
-                    ),
-                  ],
+                      const SizedBox(width: StudioTokens.spaceXs),
+                      Flexible(
+                        child: Text(
+                          label,
+                          style: TextStyle(
+                            color: isSelected
+                                ? theme.textPrimary
+                                : theme.textSecondary,
+                            fontSize: 13,
+                            fontWeight:
+                                isSelected ? FontWeight.w700 : FontWeight.w500,
+                            fontFeatures: const [FontFeature.tabularFigures()],
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
               ),
             ),

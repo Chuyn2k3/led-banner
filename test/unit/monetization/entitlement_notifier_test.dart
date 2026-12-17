@@ -570,5 +570,44 @@ void main() {
         expect((await repo.readEntitlement()).isLifetimePro, isFalse);
       },
     );
+
+    test(
+      'default debugUnlockAllProProvider is false and keeps Free users non-entitled',
+      () async {
+        expect(container.read(debugUnlockAllProProvider), isFalse);
+        final persisted = await repo.readEntitlement();
+        expect(persisted.isLifetimePro, isFalse);
+        expect(persisted.rewardedExpiresAtUtcMs, 0);
+        expect(container.read(isProEntitledProvider), isFalse);
+      },
+    );
+
+    test(
+      'debugUnlockAllProProvider == true unlocks Pro for Free DB row and skips AdGateway preload',
+      () async {
+        final debugContainer = ProviderContainer(
+          overrides: [
+            debugUnlockAllProProvider.overrideWithValue(true),
+            entitlementRepositoryProvider.overrideWithValue(repo),
+            iapGatewayProvider.overrideWithValue(iapGateway),
+            adGatewayProvider.overrideWithValue(adGateway),
+            clockProvider.overrideWithValue(clock),
+          ],
+        );
+        addTearDown(debugContainer.dispose);
+
+        final persisted = await repo.readEntitlement();
+        expect(persisted.isLifetimePro, isFalse);
+        expect(persisted.rewardedExpiresAtUtcMs, 0);
+        expect(debugContainer.read(debugUnlockAllProProvider), isTrue);
+        expect(debugContainer.read(isProEntitledProvider), isTrue);
+
+        final notifier = debugContainer.read(entitlementProvider.notifier);
+        await notifier.preloadRewardedAdIfEligible();
+        expect(adGateway.initializeCallCount, 0);
+        expect(adGateway.preloadCallCount, 0);
+        expect(adGateway.isInitialized, isFalse);
+      },
+    );
   });
 }

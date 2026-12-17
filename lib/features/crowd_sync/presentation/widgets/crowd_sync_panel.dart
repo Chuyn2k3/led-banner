@@ -84,9 +84,59 @@ class _CrowdSyncPanelState extends ConsumerState<CrowdSyncPanel> {
     }
   }
 
+  Widget _buildModeContent({
+    required _CrowdSyncUiSummary syncSummary,
+    required CrowdSyncNotifier syncNotifier,
+    required bool isPro,
+  }) {
+    return switch (_mode) {
+      _CrowdSyncMode.host => _HostSyncView(
+          syncSummary: syncSummary,
+          onSelectSlots: syncNotifier.setTotalSlots,
+          onStartHosting: () {
+            if (!isPro) {
+              unawaited(showProUnlockSheet(context));
+              return;
+            }
+            unawaited(
+              syncNotifier.startHosting(
+                config: ref.read(bannerSessionProvider),
+              ),
+            );
+          },
+          onStartSyncedDisplay: widget.onStartSyncedDisplay,
+          onLeave: () => unawaited(syncNotifier.stopSession()),
+        ),
+      _CrowdSyncMode.join => _JoinSyncView(
+          syncSummary: syncSummary,
+          roomCodeController: _roomCodeController,
+          onJoinBle: () {
+            if (!isPro) {
+              unawaited(showProUnlockSheet(context));
+              return;
+            }
+            unawaited(syncNotifier.joinViaBle(_roomCodeController.text));
+          },
+          onScanQr: () {
+            if (!isPro) {
+              unawaited(showProUnlockSheet(context));
+              return;
+            }
+            if (widget.onScanQrPressed case final customHandler?) {
+              customHandler();
+              return;
+            }
+            unawaited(_startCameraOrPasteFallback());
+          },
+          onSelectSlot: syncNotifier.setSlotIndex,
+          onStartSyncedDisplay: widget.onStartSyncedDisplay,
+          onLeave: () => unawaited(syncNotifier.stopSession()),
+        ),
+    };
+  }
+
   @override
   Widget build(BuildContext context) {
-    final theme = StudioThemeExtension.of(context);
     final l10n = AppLocalizations.of(context);
     final syncSummary = ref.watch(
       crowdSyncProvider.select(
@@ -110,17 +160,11 @@ class _CrowdSyncPanelState extends ConsumerState<CrowdSyncPanel> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        CupertinoSlidingSegmentedControl<_CrowdSyncMode>(
-          backgroundColor: theme.canvasPureBlack,
-          thumbColor: theme.surfaceControl,
-          groupValue: _mode,
-          onValueChanged: (next) {
-            if (next != null) setState(() => _mode = next);
-          },
-          children: {
-            _CrowdSyncMode.host: _ModeSegmentLabel(label: l10n.syncHostMode),
-            _CrowdSyncMode.join: _ModeSegmentLabel(label: l10n.syncJoinMode),
-          },
+        _ModeSegmentedBar(
+          activeMode: _mode,
+          hostLabel: l10n.syncHostMode,
+          joinLabel: l10n.syncJoinMode,
+          onChanged: (next) => setState(() => _mode = next),
         ),
         if (syncSummary.failure case final failure?) ...[
           const SizedBox(height: StudioTokens.spaceSm),
@@ -132,50 +176,11 @@ class _CrowdSyncPanelState extends ConsumerState<CrowdSyncPanel> {
           ),
         ],
         const SizedBox(height: StudioTokens.spaceMd),
-        switch (_mode) {
-          _CrowdSyncMode.host => _HostSyncView(
-              syncSummary: syncSummary,
-              onSelectSlots: syncNotifier.setTotalSlots,
-              onStartHosting: () {
-                if (!isPro) {
-                  unawaited(showProUnlockSheet(context));
-                  return;
-                }
-                unawaited(
-                  syncNotifier.startHosting(
-                    config: ref.read(bannerSessionProvider),
-                  ),
-                );
-              },
-              onStartSyncedDisplay: widget.onStartSyncedDisplay,
-              onLeave: () => unawaited(syncNotifier.stopSession()),
-            ),
-          _CrowdSyncMode.join => _JoinSyncView(
-              syncSummary: syncSummary,
-              roomCodeController: _roomCodeController,
-              onJoinBle: () {
-                if (!isPro) {
-                  unawaited(showProUnlockSheet(context));
-                  return;
-                }
-                unawaited(syncNotifier.joinViaBle(_roomCodeController.text));
-              },
-              onScanQr: () {
-                if (!isPro) {
-                  unawaited(showProUnlockSheet(context));
-                  return;
-                }
-                if (widget.onScanQrPressed case final customHandler?) {
-                  customHandler();
-                  return;
-                }
-                unawaited(_startCameraOrPasteFallback());
-              },
-              onSelectSlot: syncNotifier.setSlotIndex,
-              onStartSyncedDisplay: widget.onStartSyncedDisplay,
-              onLeave: () => unawaited(syncNotifier.stopSession()),
-            ),
-        },
+        _buildModeContent(
+          syncSummary: syncSummary,
+          syncNotifier: syncNotifier,
+          isPro: isPro,
+        ),
       ],
     );
   }
@@ -213,9 +218,10 @@ class _SyncFailureBanner extends StatelessWidget {
 
     return DecoratedBox(
       decoration: BoxDecoration(
-        color: theme.surfaceElevated,
+        color: theme.surfaceControl,
         borderRadius: StudioTokens.radiusMd,
         border: Border.all(color: theme.borderHairline),
+        boxShadow: StudioTokens.cardElevationShadows,
       ),
       child: Padding(
         padding: const EdgeInsetsDirectional.symmetric(
@@ -265,21 +271,99 @@ class _SyncFailureBanner extends StatelessWidget {
   }
 }
 
-class _ModeSegmentLabel extends StatelessWidget {
-  const _ModeSegmentLabel({required this.label});
+class _ModeSegmentedBar extends StatelessWidget {
+  const _ModeSegmentedBar({
+    required this.activeMode,
+    required this.hostLabel,
+    required this.joinLabel,
+    required this.onChanged,
+  });
 
-  final String label;
+  final _CrowdSyncMode activeMode;
+  final String hostLabel;
+  final String joinLabel;
+  final ValueChanged<_CrowdSyncMode> onChanged;
 
   @override
   Widget build(BuildContext context) {
     final theme = StudioThemeExtension.of(context);
-    return ConstrainedBox(
-      constraints: const BoxConstraints(minHeight: StudioTokens.minTapTarget),
-      child: Center(
-        child: Text(
-          label,
-          textAlign: TextAlign.center,
-          style: TextStyle(color: theme.textPrimary, fontSize: 13),
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: theme.surfacePrimary,
+        borderRadius: StudioTokens.radiusMd,
+        border: Border.all(color: theme.borderHairline),
+      ),
+      child: Padding(
+        padding: const EdgeInsetsDirectional.all(4),
+        child: Row(
+          children: [
+            Expanded(
+              child: _ModeSegmentButton(
+                label: hostLabel,
+                isSelected: activeMode == _CrowdSyncMode.host,
+                onTap: () => onChanged(_CrowdSyncMode.host),
+              ),
+            ),
+            Expanded(
+              child: _ModeSegmentButton(
+                label: joinLabel,
+                isSelected: activeMode == _CrowdSyncMode.join,
+                onTap: () => onChanged(_CrowdSyncMode.join),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _ModeSegmentButton extends StatelessWidget {
+  const _ModeSegmentButton({
+    required this.label,
+    required this.isSelected,
+    required this.onTap,
+  });
+
+  final String label;
+  final bool isSelected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = StudioThemeExtension.of(context);
+    return Semantics(
+      button: true,
+      selected: isSelected,
+      label: label,
+      child: Material(
+        color: isSelected ? theme.accentSurfaceTint : Colors.transparent,
+        shape: RoundedRectangleBorder(
+          borderRadius: StudioTokens.radiusSm,
+          side: BorderSide(
+            color: isSelected ? theme.borderActive : Colors.transparent,
+          ),
+        ),
+        child: InkWell(
+          borderRadius: StudioTokens.radiusSm,
+          onTap: onTap,
+          child: ConstrainedBox(
+            constraints:
+                const BoxConstraints(minHeight: StudioTokens.minTapTarget),
+            child: ExcludeSemantics(
+              child: Center(
+                child: Text(
+                  label,
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    color: isSelected ? theme.textPrimary : theme.textSecondary,
+                    fontSize: 13,
+                    fontWeight: isSelected ? FontWeight.w700 : FontWeight.w500,
+                  ),
+                ),
+              ),
+            ),
+          ),
         ),
       ),
     );
@@ -529,12 +613,12 @@ class _RoomJoinRow extends StatelessWidget {
           vertical: StudioTokens.spaceSm,
         ),
         enabledBorder: OutlineInputBorder(
-          borderRadius: StudioTokens.radiusSm,
+          borderRadius: StudioTokens.radiusMd,
           borderSide: BorderSide(color: theme.borderHairline),
         ),
         focusedBorder: OutlineInputBorder(
-          borderRadius: StudioTokens.radiusSm,
-          borderSide: BorderSide(color: theme.borderActive),
+          borderRadius: StudioTokens.radiusMd,
+          borderSide: BorderSide(color: theme.borderActive, width: 1.5),
         ),
       ),
     );
@@ -647,15 +731,16 @@ class _SyncChip extends StatelessWidget {
       selected: isSelected,
       label: label,
       child: Material(
-        color: theme.surfaceControl,
+        color: isSelected ? theme.accentSurfaceTint : theme.surfaceControl,
         shape: RoundedRectangleBorder(
-          borderRadius: StudioTokens.radiusSm,
+          borderRadius: StudioTokens.radiusMd,
           side: BorderSide(
             color: isSelected ? theme.borderActive : theme.borderHairline,
+            width: isSelected ? 1.5 : 1,
           ),
         ),
         child: InkWell(
-          borderRadius: StudioTokens.radiusSm,
+          borderRadius: StudioTokens.radiusMd,
           onTap: onTap,
           child: ConstrainedBox(
             constraints: const BoxConstraints(
@@ -674,20 +759,22 @@ class _SyncChip extends StatelessWidget {
                       Icon(
                         CupertinoIcons.checkmark,
                         size: 12,
-                        color: theme.textPrimary,
+                        color: theme.accentSignal,
                       ),
                       const SizedBox(width: StudioTokens.spaceXs),
                     ],
-                    Text(
-                      label,
-                      style: TextStyle(
-                        color: isSelected
-                            ? theme.textPrimary
-                            : theme.textSecondary,
-                        fontSize: 13,
-                        fontWeight:
-                            isSelected ? FontWeight.w600 : FontWeight.w500,
-                        fontFeatures: const [FontFeature.tabularFigures()],
+                    Flexible(
+                      child: Text(
+                        label,
+                        style: TextStyle(
+                          color: isSelected
+                              ? theme.textPrimary
+                              : theme.textSecondary,
+                          fontSize: 13,
+                          fontWeight:
+                              isSelected ? FontWeight.w700 : FontWeight.w500,
+                          fontFeatures: const [FontFeature.tabularFigures()],
+                        ),
                       ),
                     ),
                   ],
@@ -711,9 +798,9 @@ class _StatusPill extends StatelessWidget {
     final theme = StudioThemeExtension.of(context);
     return DecoratedBox(
       decoration: BoxDecoration(
-        color: theme.surfaceControl,
+        color: theme.accentSurfaceTint,
         borderRadius: StudioTokens.radiusPill,
-        border: Border.all(color: theme.borderHairline),
+        border: Border.all(color: theme.borderActive),
       ),
       child: Padding(
         padding: const EdgeInsetsDirectional.symmetric(
@@ -723,9 +810,9 @@ class _StatusPill extends StatelessWidget {
         child: Text(
           label,
           style: TextStyle(
-            color: theme.textSecondary,
+            color: theme.accentSignal,
             fontSize: 12,
-            fontWeight: FontWeight.w600,
+            fontWeight: FontWeight.w700,
           ),
         ),
       ),
@@ -754,6 +841,7 @@ class _SyncActionButton extends StatelessWidget {
     final isEnabled = onPressed != null && !isLoading;
     final bgColor = isPrimary ? theme.actionPrimaryBg : theme.surfaceControl;
     final fgColor = isPrimary ? theme.actionPrimaryFg : theme.textPrimary;
+    final radius = isPrimary ? StudioTokens.radiusPill : StudioTokens.radiusMd;
 
     return Semantics(
       button: true,
@@ -761,56 +849,64 @@ class _SyncActionButton extends StatelessWidget {
       label: label,
       child: Opacity(
         opacity: isEnabled ? 1.0 : 0.6,
-        child: Material(
-          color: bgColor,
-          shape: RoundedRectangleBorder(
-            borderRadius: StudioTokens.radiusMd,
-            side: isPrimary
-                ? BorderSide.none
-                : BorderSide(color: theme.borderHairline),
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            borderRadius: radius,
+            boxShadow: isPrimary
+                ? StudioTokens.primaryGlowShadows
+                : StudioTokens.cardElevationShadows,
           ),
-          child: InkWell(
-            borderRadius: StudioTokens.radiusMd,
-            onTap: isEnabled ? onPressed : null,
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(
-                minWidth: StudioTokens.minTapTarget,
-                minHeight: StudioTokens.minTapTarget,
-              ),
-              child: Padding(
-                padding: const EdgeInsetsDirectional.symmetric(
-                  horizontal: StudioTokens.spaceMd,
-                  vertical: StudioTokens.spaceSm,
+          child: Material(
+            color: bgColor,
+            shape: RoundedRectangleBorder(
+              borderRadius: radius,
+              side: isPrimary
+                  ? BorderSide.none
+                  : BorderSide(color: theme.borderHairline),
+            ),
+            child: InkWell(
+              borderRadius: radius,
+              onTap: isEnabled ? onPressed : null,
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(
+                  minWidth: StudioTokens.minTapTarget,
+                  minHeight: StudioTokens.minTapTarget,
                 ),
-                child: ExcludeSemantics(
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      if (isLoading)
-                        SizedBox(
-                          width: 15,
-                          height: 15,
-                          child: CupertinoActivityIndicator(
-                            radius: 7.5,
-                            color: fgColor,
-                          ),
-                        )
-                      else
-                        Icon(icon, size: 15, color: fgColor),
-                      const SizedBox(width: StudioTokens.spaceXs),
-                      Flexible(
-                        child: Text(
-                          label,
-                          textAlign: TextAlign.center,
-                          style: TextStyle(
-                            color: fgColor,
-                            fontSize: 14,
-                            fontWeight: FontWeight.w700,
+                child: Padding(
+                  padding: const EdgeInsetsDirectional.symmetric(
+                    horizontal: StudioTokens.spaceMd,
+                    vertical: StudioTokens.spaceSm,
+                  ),
+                  child: ExcludeSemantics(
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        if (isLoading)
+                          SizedBox(
+                            width: 15,
+                            height: 15,
+                            child: CupertinoActivityIndicator(
+                              radius: 7.5,
+                              color: fgColor,
+                            ),
+                          )
+                        else
+                          Icon(icon, size: 15, color: fgColor),
+                        const SizedBox(width: StudioTokens.spaceXs),
+                        Flexible(
+                          child: Text(
+                            label,
+                            textAlign: TextAlign.center,
+                            style: TextStyle(
+                              color: fgColor,
+                              fontSize: 14,
+                              fontWeight: FontWeight.w800,
+                            ),
                           ),
                         ),
-                      ),
-                    ],
+                      ],
+                    ),
                   ),
                 ),
               ),
@@ -890,6 +986,10 @@ class _QrPasteDialogState extends ConsumerState<_QrPasteDialog> {
 
     return AlertDialog(
       backgroundColor: theme.surfaceElevated,
+      shape: RoundedRectangleBorder(
+        borderRadius: StudioTokens.radiusLg,
+        side: BorderSide(color: theme.borderHairline),
+      ),
       scrollable: true,
       title: Text(
         l10n.syncScanQrAction,

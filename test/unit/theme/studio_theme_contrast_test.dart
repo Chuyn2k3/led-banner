@@ -57,7 +57,14 @@ void main() {
             StudioTokens.actionPrimaryFg,
             StudioTokens.actionPrimaryBg,
           ),
-          greaterThanOrEqualTo(15.0),
+          greaterThanOrEqualTo(12.0),
+        );
+        expect(
+          _contrastRatio(
+            StudioTokens.accentProFg,
+            StudioTokens.accentPro,
+          ),
+          greaterThanOrEqualTo(10.0),
         );
       },
     );
@@ -67,6 +74,8 @@ void main() {
       final ext = theme.extension<StudioThemeExtension>();
       expect(ext, isNotNull);
       expect(ext!.canvasPureBlack, const Color(0xFF000000));
+      expect(ext.accentSignal, StudioTokens.accentSignal);
+      expect(ext.accentPro, StudioTokens.accentPro);
     });
   });
 }

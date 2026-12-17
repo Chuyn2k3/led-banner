@@ -15,7 +15,7 @@ import 'package:led_banner_studio/services/export/video_export_gateway.dart';
 import 'package:led_banner_studio/theme/studio_theme_extension.dart';
 import 'package:led_banner_studio/theme/studio_tokens.dart';
 
-/// Opens the iOS dark studio modal sheet for hardware MP4 video export.
+/// Opens the Locket dark studio modal sheet for hardware MP4 video export.
 Future<void> showExportSheet(BuildContext context) {
   final theme = StudioThemeExtension.of(context);
   return showModalBottomSheet<void>(
@@ -23,8 +23,11 @@ Future<void> showExportSheet(BuildContext context) {
     isScrollControlled: true,
     useSafeArea: true,
     backgroundColor: theme.surfaceElevated,
-    shape: const RoundedRectangleBorder(
-      borderRadius: BorderRadius.vertical(top: Radius.circular(16)),
+    shape: RoundedRectangleBorder(
+      borderRadius: BorderRadius.only(
+        topLeft: StudioTokens.radiusXl.topLeft,
+        topRight: StudioTokens.radiusXl.topRight,
+      ),
     ),
     builder: (context) => const ExportSheet(),
   );
@@ -172,6 +175,8 @@ class _ExportSheetBody extends StatelessWidget {
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        const _SheetDragHandle(),
+        const SizedBox(height: StudioTokens.spaceSm),
         _ExportHeader(title: l10n.exportTitle, onClose: onClose),
         const SizedBox(height: StudioTokens.spaceSm),
         if (!isExporting) ...[
@@ -206,6 +211,24 @@ class _ExportSheetBody extends StatelessWidget {
           onShareVideo: onShareVideo,
         ),
       ],
+    );
+  }
+}
+
+class _SheetDragHandle extends StatelessWidget {
+  const _SheetDragHandle();
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = StudioThemeExtension.of(context);
+    return Center(
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          color: theme.borderActive.withAlpha(115),
+          borderRadius: StudioTokens.radiusPill,
+        ),
+        child: const SizedBox(width: 40, height: 4),
+      ),
     );
   }
 }
@@ -270,65 +293,98 @@ class _ResolutionTile extends StatelessWidget {
       button: true,
       selected: isSelected,
       label: semanticLabel,
-      child: Material(
-        color: theme.surfaceControl,
-        shape: RoundedRectangleBorder(
+      child: DecoratedBox(
+        decoration: const BoxDecoration(
           borderRadius: StudioTokens.radiusMd,
-          side: BorderSide(
-            color: isSelected ? theme.borderActive : theme.borderHairline,
-          ),
+          boxShadow: StudioTokens.cardElevationShadows,
         ),
-        child: InkWell(
-          borderRadius: StudioTokens.radiusMd,
-          onTap: onTap,
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(
-              minWidth: StudioTokens.minTapTarget,
-              minHeight: StudioTokens.minTapTarget,
+        child: Material(
+          color: isSelected ? theme.accentSurfaceTint : theme.surfaceControl,
+          shape: RoundedRectangleBorder(
+            borderRadius: StudioTokens.radiusMd,
+            side: BorderSide(
+              color: isSelected ? theme.borderActive : theme.borderHairline,
+              width: isSelected ? 1.5 : 1,
             ),
-            child: Padding(
-              padding: const EdgeInsetsDirectional.symmetric(
-                horizontal: StudioTokens.spaceMd,
-                vertical: StudioTokens.spaceSm,
+          ),
+          child: InkWell(
+            borderRadius: StudioTokens.radiusMd,
+            onTap: onTap,
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(
+                minWidth: StudioTokens.minTapTarget,
+                minHeight: StudioTokens.minTapTarget,
               ),
-              child: ExcludeSemantics(
-                child: Row(
-                  children: [
-                    Icon(
-                      isSelected
-                          ? CupertinoIcons.checkmark_circle_fill
-                          : CupertinoIcons.circle,
-                      size: 16,
-                      color:
-                          isSelected ? theme.textPrimary : theme.textSecondary,
-                    ),
-                    const SizedBox(width: StudioTokens.spaceSm),
-                    Expanded(
-                      child: Text(
-                        label,
-                        style: TextStyle(
-                          color: isSelected
-                              ? theme.textPrimary
-                              : theme.textSecondary,
-                          fontSize: 14,
-                          fontWeight:
-                              isSelected ? FontWeight.w600 : FontWeight.w500,
+              child: Padding(
+                padding: const EdgeInsetsDirectional.symmetric(
+                  horizontal: StudioTokens.spaceMd,
+                  vertical: StudioTokens.spaceSm,
+                ),
+                child: ExcludeSemantics(
+                  child: Row(
+                    children: [
+                      Icon(
+                        isSelected
+                            ? CupertinoIcons.checkmark_circle_fill
+                            : CupertinoIcons.circle,
+                        size: 16,
+                        color: isSelected
+                            ? theme.accentSignal
+                            : theme.textSecondary,
+                      ),
+                      const SizedBox(width: StudioTokens.spaceSm),
+                      Expanded(
+                        child: Text(
+                          label,
+                          style: TextStyle(
+                            color: isSelected
+                                ? theme.textPrimary
+                                : theme.textSecondary,
+                            fontSize: 14,
+                            fontWeight:
+                                isSelected ? FontWeight.w700 : FontWeight.w500,
+                          ),
                         ),
                       ),
-                    ),
-                    if (trailingBadge != null)
-                      Text(
-                        trailingBadge ?? '',
-                        style: TextStyle(
-                          color: theme.textSecondary,
-                          fontSize: 11,
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                  ],
+                      if (trailingBadge case final badge?)
+                        _ProBadgePill(label: badge),
+                    ],
+                  ),
                 ),
               ),
             ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _ProBadgePill extends StatelessWidget {
+  const _ProBadgePill({required this.label});
+
+  final String label;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = StudioThemeExtension.of(context);
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: theme.accentProTint,
+        borderRadius: StudioTokens.radiusPill,
+        border: Border.all(color: theme.accentPro),
+      ),
+      child: Padding(
+        padding: const EdgeInsetsDirectional.symmetric(
+          horizontal: StudioTokens.spaceXs,
+          vertical: 2,
+        ),
+        child: Text(
+          label,
+          style: TextStyle(
+            color: theme.accentPro,
+            fontSize: 10,
+            fontWeight: FontWeight.w800,
           ),
         ),
       ),
@@ -506,7 +562,7 @@ class _ExportNoticeBanner extends StatelessWidget {
     final theme = StudioThemeExtension.of(context);
     return DecoratedBox(
       decoration: BoxDecoration(
-        color: theme.surfaceControl,
+        color: isSuccess ? theme.accentSurfaceTint : theme.surfaceControl,
         borderRadius: StudioTokens.radiusMd,
         border: Border.all(
           color: isSuccess ? theme.accentSignal : theme.borderActive,
@@ -562,6 +618,7 @@ class _ExportActionButton extends StatelessWidget {
     final theme = StudioThemeExtension.of(context);
     final bgColor = isPrimary ? theme.actionPrimaryBg : theme.surfaceControl;
     final fgColor = isPrimary ? theme.actionPrimaryFg : theme.textPrimary;
+    final radius = isPrimary ? StudioTokens.radiusPill : StudioTokens.radiusMd;
 
     return Semantics(
       button: true,
@@ -569,45 +626,53 @@ class _ExportActionButton extends StatelessWidget {
       label: label,
       child: Opacity(
         opacity: isEnabled ? 1.0 : 0.5,
-        child: Material(
-          color: bgColor,
-          shape: RoundedRectangleBorder(
-            borderRadius: StudioTokens.radiusMd,
-            side: isPrimary
-                ? BorderSide.none
-                : BorderSide(color: theme.borderHairline),
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            borderRadius: radius,
+            boxShadow: isPrimary
+                ? StudioTokens.primaryGlowShadows
+                : StudioTokens.cardElevationShadows,
           ),
-          child: InkWell(
-            borderRadius: StudioTokens.radiusMd,
-            onTap: isEnabled ? onPressed : null,
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(
-                minWidth: StudioTokens.minTapTarget,
-                minHeight: StudioTokens.minTapTarget,
-              ),
-              child: Padding(
-                padding: const EdgeInsetsDirectional.symmetric(
-                  horizontal: StudioTokens.spaceMd,
-                  vertical: StudioTokens.spaceSm,
+          child: Material(
+            color: bgColor,
+            shape: RoundedRectangleBorder(
+              borderRadius: radius,
+              side: isPrimary
+                  ? BorderSide.none
+                  : BorderSide(color: theme.borderHairline),
+            ),
+            child: InkWell(
+              borderRadius: radius,
+              onTap: isEnabled ? onPressed : null,
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(
+                  minWidth: StudioTokens.minTapTarget,
+                  minHeight: StudioTokens.minTapTarget,
                 ),
-                child: ExcludeSemantics(
-                  child: Row(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      Icon(icon, size: 16, color: fgColor),
-                      const SizedBox(width: StudioTokens.spaceXs),
-                      Flexible(
-                        child: Text(
-                          label,
-                          textAlign: TextAlign.center,
-                          style: TextStyle(
-                            color: fgColor,
-                            fontSize: 14,
-                            fontWeight: FontWeight.w700,
+                child: Padding(
+                  padding: const EdgeInsetsDirectional.symmetric(
+                    horizontal: StudioTokens.spaceMd,
+                    vertical: StudioTokens.spaceSm,
+                  ),
+                  child: ExcludeSemantics(
+                    child: Row(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        Icon(icon, size: 16, color: fgColor),
+                        const SizedBox(width: StudioTokens.spaceXs),
+                        Flexible(
+                          child: Text(
+                            label,
+                            textAlign: TextAlign.center,
+                            style: TextStyle(
+                              color: fgColor,
+                              fontSize: 14,
+                              fontWeight: FontWeight.w800,
+                            ),
                           ),
                         ),
-                      ),
-                    ],
+                      ],
+                    ),
                   ),
                 ),
               ),

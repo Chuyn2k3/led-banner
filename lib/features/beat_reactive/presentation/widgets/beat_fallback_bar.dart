@@ -32,8 +32,9 @@ class BeatFallbackBar extends StatelessWidget {
     return DecoratedBox(
       decoration: BoxDecoration(
         color: theme.surfaceElevated,
-        borderRadius: StudioTokens.radiusMd,
+        borderRadius: StudioTokens.radiusLg,
         border: Border.all(color: theme.borderHairline),
+        boxShadow: StudioTokens.cardElevationShadows,
       ),
       child: Padding(
         padding: const EdgeInsetsDirectional.symmetric(
@@ -50,7 +51,7 @@ class BeatFallbackBar extends StatelessWidget {
                       ? CupertinoIcons.mic_slash_fill
                       : CupertinoIcons.waveform,
                   size: 16,
-                  color: theme.textSecondary,
+                  color: theme.accentSignal,
                 ),
                 const SizedBox(width: StudioTokens.spaceSm),
                 Expanded(
@@ -77,18 +78,20 @@ class BeatFallbackBar extends StatelessWidget {
                   style: TextStyle(
                     color: theme.textPrimary,
                     fontSize: 13,
-                    fontWeight: FontWeight.w600,
+                    fontWeight: FontWeight.w700,
                     fontFeatures: const [FontFeature.tabularFigures()],
                   ),
                 ),
                 _TapTempoButton(
                   label: l10n.tapTempoAction,
+                  isPrimary: true,
                   onTap: onTapTempo,
                 ),
                 if (isPermissionDenied)
                   if (onOpenSettings case final openSettings?)
                     _TapTempoButton(
                       label: l10n.openSettingsAction,
+                      isPrimary: false,
                       onTap: openSettings,
                     ),
               ],
@@ -103,45 +106,59 @@ class BeatFallbackBar extends StatelessWidget {
 class _TapTempoButton extends StatelessWidget {
   const _TapTempoButton({
     required this.label,
+    required this.isPrimary,
     required this.onTap,
   });
 
   final String label;
+  final bool isPrimary;
   final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
     final theme = StudioThemeExtension.of(context);
+    final bgColor = isPrimary ? theme.actionPrimaryBg : theme.surfaceControl;
+    final fgColor = isPrimary ? theme.actionPrimaryFg : theme.textPrimary;
 
     return Semantics(
       button: true,
       label: label,
-      child: Material(
-        color: theme.surfaceControl,
-        shape: RoundedRectangleBorder(
-          borderRadius: StudioTokens.radiusSm,
-          side: BorderSide(color: theme.borderActive),
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          borderRadius: StudioTokens.radiusPill,
+          boxShadow: isPrimary
+              ? StudioTokens.primaryGlowShadows
+              : StudioTokens.cardElevationShadows,
         ),
-        child: InkWell(
-          borderRadius: StudioTokens.radiusSm,
-          onTap: onTap,
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(
-              minWidth: StudioTokens.minTapTarget,
-              minHeight: StudioTokens.minTapTarget,
-            ),
-            child: Padding(
-              padding: const EdgeInsetsDirectional.symmetric(
-                horizontal: StudioTokens.spaceMd,
+        child: Material(
+          color: bgColor,
+          shape: RoundedRectangleBorder(
+            borderRadius: StudioTokens.radiusPill,
+            side: isPrimary
+                ? BorderSide.none
+                : BorderSide(color: theme.borderHairline),
+          ),
+          child: InkWell(
+            borderRadius: StudioTokens.radiusPill,
+            onTap: onTap,
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(
+                minWidth: StudioTokens.minTapTarget,
+                minHeight: StudioTokens.minTapTarget,
               ),
-              child: ExcludeSemantics(
-                child: Center(
-                  child: Text(
-                    label,
-                    style: TextStyle(
-                      color: theme.textPrimary,
-                      fontSize: 13,
-                      fontWeight: FontWeight.w600,
+              child: Padding(
+                padding: const EdgeInsetsDirectional.symmetric(
+                  horizontal: StudioTokens.spaceMd,
+                ),
+                child: ExcludeSemantics(
+                  child: Center(
+                    child: Text(
+                      label,
+                      style: TextStyle(
+                        color: fgColor,
+                        fontSize: 13,
+                        fontWeight: FontWeight.w700,
+                      ),
                     ),
                   ),
                 ),

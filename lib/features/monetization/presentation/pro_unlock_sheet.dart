@@ -13,7 +13,7 @@ import 'package:led_banner_studio/services/monetization/iap_gateway.dart';
 import 'package:led_banner_studio/theme/studio_theme_extension.dart';
 import 'package:led_banner_studio/theme/studio_tokens.dart';
 
-/// Opens the iOS dark studio modal sheet for Lifetime Pro and 24h Rewarded Pro.
+/// Opens the Locket dark studio modal sheet for Lifetime Pro and 24h Rewarded Pro.
 Future<void> showProUnlockSheet(BuildContext context) {
   final theme = StudioThemeExtension.of(context);
   return showModalBottomSheet<void>(
@@ -21,8 +21,11 @@ Future<void> showProUnlockSheet(BuildContext context) {
     isScrollControlled: true,
     useSafeArea: true,
     backgroundColor: theme.surfaceElevated,
-    shape: const RoundedRectangleBorder(
-      borderRadius: BorderRadius.vertical(top: Radius.circular(16)),
+    shape: RoundedRectangleBorder(
+      borderRadius: BorderRadius.only(
+        topLeft: StudioTokens.radiusXl.topLeft,
+        topRight: StudioTokens.radiusXl.topRight,
+      ),
     ),
     builder: (context) => const ProUnlockSheet(),
   );
@@ -79,6 +82,7 @@ class _ProUnlockSheetState extends ConsumerState<ProUnlockSheet> {
     final l10n = AppLocalizations.of(context);
     final entitlement = ref.watch(entitlementProvider);
     final isPro = ref.watch(isProEntitledProvider);
+    final isDebugPro = ref.watch(debugUnlockAllProProvider);
     final failure = entitlement.failure;
     final failureText =
         failure != null ? _localizeFailure(l10n, failure) : _transientNotice;
@@ -96,6 +100,7 @@ class _ProUnlockSheetState extends ConsumerState<ProUnlockSheet> {
             child: _ProSheetBody(
               entitlement: entitlement,
               isPro: isPro,
+              isDebugPro: isDebugPro,
               statusMessage: failureText,
               isErrorMessage: failure != null,
               onClose: () => Navigator.of(context).pop(),
@@ -124,6 +129,7 @@ class _ProSheetBody extends StatelessWidget {
   const _ProSheetBody({
     required this.entitlement,
     required this.isPro,
+    required this.isDebugPro,
     required this.statusMessage,
     required this.isErrorMessage,
     required this.onClose,
@@ -134,6 +140,7 @@ class _ProSheetBody extends StatelessWidget {
 
   final EntitlementViewState entitlement;
   final bool isPro;
+  final bool isDebugPro;
   final String? statusMessage;
   final bool isErrorMessage;
   final VoidCallback onClose;
@@ -144,7 +151,7 @@ class _ProSheetBody extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
-    final activeBadge = entitlement.isLifetimePro
+    final activeBadge = (entitlement.isLifetimePro || isDebugPro)
         ? l10n.proActiveBadge
         : (isPro ? l10n.pro24hActiveBadge : null);
     final showRewardedCta =
@@ -154,6 +161,8 @@ class _ProSheetBody extends StatelessWidget {
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        const _SheetDragHandle(),
+        const SizedBox(height: StudioTokens.spaceSm),
         _ProHeader(title: l10n.proUnlockTitle, onClose: onClose),
         if (activeBadge != null) ...[
           const SizedBox(height: StudioTokens.spaceSm),
@@ -206,6 +215,24 @@ class _ProSheetBody extends StatelessWidget {
           const Center(child: CupertinoActivityIndicator()),
         ],
       ],
+    );
+  }
+}
+
+class _SheetDragHandle extends StatelessWidget {
+  const _SheetDragHandle();
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = StudioThemeExtension.of(context);
+    return Center(
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          color: theme.borderActive.withAlpha(115),
+          borderRadius: StudioTokens.radiusPill,
+        ),
+        child: const SizedBox(width: 40, height: 4),
+      ),
     );
   }
 }
@@ -263,10 +290,10 @@ class _ProStatusBanner extends StatelessWidget {
     final theme = StudioThemeExtension.of(context);
     return DecoratedBox(
       decoration: BoxDecoration(
-        color: theme.surfaceControl,
+        color: isAccent ? theme.accentProTint : theme.surfaceControl,
         borderRadius: StudioTokens.radiusMd,
         border: Border.all(
-          color: isAccent ? theme.accentSignal : theme.borderActive,
+          color: isAccent ? theme.accentPro : theme.borderActive,
         ),
       ),
       child: Padding(
@@ -279,7 +306,7 @@ class _ProStatusBanner extends StatelessWidget {
             Icon(
               icon,
               size: 16,
-              color: isAccent ? theme.accentSignal : theme.textPrimary,
+              color: isAccent ? theme.accentPro : theme.textPrimary,
             ),
             const SizedBox(width: StudioTokens.spaceSm),
             Expanded(
@@ -317,8 +344,9 @@ class _ProActionButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = StudioThemeExtension.of(context);
-    final bgColor = isPrimary ? theme.actionPrimaryBg : theme.surfaceControl;
-    final fgColor = isPrimary ? theme.actionPrimaryFg : theme.textPrimary;
+    final bgColor = isPrimary ? theme.accentPro : theme.surfaceControl;
+    final fgColor = isPrimary ? theme.accentProFg : theme.textPrimary;
+    final radius = isPrimary ? StudioTokens.radiusPill : StudioTokens.radiusMd;
 
     return Semantics(
       button: true,
@@ -326,45 +354,53 @@ class _ProActionButton extends StatelessWidget {
       label: label,
       child: Opacity(
         opacity: isEnabled ? 1.0 : 0.5,
-        child: Material(
-          color: bgColor,
-          shape: RoundedRectangleBorder(
-            borderRadius: StudioTokens.radiusMd,
-            side: isPrimary
-                ? BorderSide.none
-                : BorderSide(color: theme.borderHairline),
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            borderRadius: radius,
+            boxShadow: isPrimary
+                ? StudioTokens.proGlowShadows
+                : StudioTokens.cardElevationShadows,
           ),
-          child: InkWell(
-            borderRadius: StudioTokens.radiusMd,
-            onTap: isEnabled ? onPressed : null,
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(
-                minWidth: StudioTokens.minTapTarget,
-                minHeight: StudioTokens.minTapTarget,
-              ),
-              child: Padding(
-                padding: const EdgeInsetsDirectional.symmetric(
-                  horizontal: StudioTokens.spaceMd,
-                  vertical: StudioTokens.spaceSm,
+          child: Material(
+            color: bgColor,
+            shape: RoundedRectangleBorder(
+              borderRadius: radius,
+              side: isPrimary
+                  ? BorderSide.none
+                  : BorderSide(color: theme.borderHairline),
+            ),
+            child: InkWell(
+              borderRadius: radius,
+              onTap: isEnabled ? onPressed : null,
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(
+                  minWidth: StudioTokens.minTapTarget,
+                  minHeight: StudioTokens.minTapTarget,
                 ),
-                child: ExcludeSemantics(
-                  child: Row(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      Icon(icon, size: 16, color: fgColor),
-                      const SizedBox(width: StudioTokens.spaceXs),
-                      Flexible(
-                        child: Text(
-                          label,
-                          textAlign: TextAlign.center,
-                          style: TextStyle(
-                            color: fgColor,
-                            fontSize: 14,
-                            fontWeight: FontWeight.w700,
+                child: Padding(
+                  padding: const EdgeInsetsDirectional.symmetric(
+                    horizontal: StudioTokens.spaceMd,
+                    vertical: StudioTokens.spaceSm,
+                  ),
+                  child: ExcludeSemantics(
+                    child: Row(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        Icon(icon, size: 16, color: fgColor),
+                        const SizedBox(width: StudioTokens.spaceXs),
+                        Flexible(
+                          child: Text(
+                            label,
+                            textAlign: TextAlign.center,
+                            style: TextStyle(
+                              color: fgColor,
+                              fontSize: 14,
+                              fontWeight: FontWeight.w800,
+                            ),
                           ),
                         ),
-                      ),
-                    ],
+                      ],
+                    ),
                   ),
                 ),
               ),

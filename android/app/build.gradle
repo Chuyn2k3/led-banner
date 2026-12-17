@@ -48,4 +48,5 @@ flutter {
 
 dependencies {
     implementation("com.google.zxing:core:3.5.3")
+    implementation("com.android.billingclient:billing-ktx:7.1.1")
 }

@@ -182,7 +182,11 @@ class EntitlementNotifier extends Notifier<EntitlementViewState> {
   }
 
   Future<void> preloadRewardedAdIfEligible() async {
-    if (_isDisposed || state.isLifetimePro) return;
+    if (_isDisposed ||
+        state.isLifetimePro ||
+        ref.read(debugUnlockAllProProvider)) {
+      return;
+    }
 
     final inFlight = _pendingAdPreload;
     if (inFlight != null) {
@@ -360,12 +364,21 @@ class EntitlementNotifier extends Notifier<EntitlementViewState> {
   }
 }
 
+/// Whether debug mode automatically unlocks all Pro features for testing.
+///
+/// Defaults to `false` so unit/widget tests remain deterministic unless
+/// overridden; `bootstrap()` sets it to `kDebugMode && !forceFreeGates`.
+final debugUnlockAllProProvider = Provider<bool>((ref) => false);
+
 final entitlementProvider =
     NotifierProvider<EntitlementNotifier, EntitlementViewState>(
   EntitlementNotifier.new,
 );
 
 final isProEntitledProvider = Provider<bool>((ref) {
+  if (ref.watch(debugUnlockAllProProvider)) {
+    return true;
+  }
   final state = ref.watch(entitlementProvider);
   final nowMs = ref.watch(clockProvider).now().toUtc().millisecondsSinceEpoch;
   return state.isLifetimePro || state.rewardedExpiresAtUtcMs > nowMs;

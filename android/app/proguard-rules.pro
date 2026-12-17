@@ -1,6 +1,9 @@
 # Keep app classes and native platform-channel handlers.
 -keep class com.ledstudio.app.** { *; }
 
+# Keep Google Play Billing Library API classes.
+-keep class com.android.billingclient.api.** { *; }
+
 # Keep Flutter embedding and JNI entrypoints.
 -keep class io.flutter.app.** { *; }
 -keep class io.flutter.plugin.** { *; }

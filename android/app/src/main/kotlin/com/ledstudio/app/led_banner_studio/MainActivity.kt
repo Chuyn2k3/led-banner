@@ -10,7 +10,7 @@ class MainActivity : FlutterActivity() {
     private var bleSyncHandler: BleSyncHandler? = null
     private var qrScannerHandler: QrScannerHandler? = null
     private var videoExportHandler: VideoExportHandler? = null
-    private var iapHandler: IapHandler? = null
+    private var iapHandler: PlayBillingIapHandler? = null
     private var adsHandler: AdsHandler? = null
     private var hardwareInputHandler: HardwareInputHandler? = null
 
@@ -24,7 +24,7 @@ class MainActivity : FlutterActivity() {
         bleSyncHandler = BleSyncHandler(this, messenger)
         qrScannerHandler = QrScannerHandler(this, messenger)
         videoExportHandler = VideoExportHandler(this, messenger)
-        iapHandler = IapHandler(messenger)
+        iapHandler = PlayBillingIapHandler(this, messenger)
         adsHandler = AdsHandler(messenger)
         hardwareInputHandler = HardwareInputHandler(this, messenger)
     }

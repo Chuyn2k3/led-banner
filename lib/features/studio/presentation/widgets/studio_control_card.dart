@@ -43,26 +43,21 @@ class _StudioControlCardState extends ConsumerState<StudioControlCard> {
         color: theme.surfaceElevated,
         borderRadius: StudioTokens.radiusLg,
         border: Border.all(color: theme.borderHairline),
+        boxShadow: StudioTokens.cardElevationShadows,
       ),
       child: Padding(
         padding: const EdgeInsetsDirectional.all(StudioTokens.spaceMd),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            CupertinoSlidingSegmentedControl<StudioDrawerTab>(
-              backgroundColor: theme.canvasPureBlack,
-              thumbColor: theme.surfaceControl,
-              groupValue: _activeTab,
-              onValueChanged: (next) {
-                if (next != null) setState(() => _activeTab = next);
-              },
-              children: {
-                StudioDrawerTab.surface:
-                    _SegmentTabLabel(label: l10n.tabSurface),
-                StudioDrawerTab.cueList:
-                    _SegmentTabLabel(label: l10n.tabCueList),
-                StudioDrawerTab.sync: _SegmentTabLabel(label: l10n.tabSync),
-              },
+            _StudioSegmentedBar(
+              activeTab: _activeTab,
+              tabs: [
+                (StudioDrawerTab.surface, l10n.tabSurface),
+                (StudioDrawerTab.cueList, l10n.tabCueList),
+                (StudioDrawerTab.sync, l10n.tabSync),
+              ],
+              onChanged: (next) => setState(() => _activeTab = next),
             ),
             const SizedBox(height: StudioTokens.spaceMd),
             switch (_activeTab) {
@@ -82,21 +77,98 @@ class _StudioControlCardState extends ConsumerState<StudioControlCard> {
   }
 }
 
-class _SegmentTabLabel extends StatelessWidget {
-  const _SegmentTabLabel({required this.label});
+class _StudioSegmentedBar extends StatelessWidget {
+  const _StudioSegmentedBar({
+    required this.activeTab,
+    required this.tabs,
+    required this.onChanged,
+  });
 
-  final String label;
+  final StudioDrawerTab activeTab;
+  final List<(StudioDrawerTab, String)> tabs;
+  final ValueChanged<StudioDrawerTab> onChanged;
 
   @override
   Widget build(BuildContext context) {
     final theme = StudioThemeExtension.of(context);
-    return ConstrainedBox(
-      constraints: const BoxConstraints(minHeight: StudioTokens.minTapTarget),
-      child: Center(
-        child: Text(
-          label,
-          textAlign: TextAlign.center,
-          style: TextStyle(color: theme.textPrimary, fontSize: 13),
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: theme.surfacePrimary,
+        borderRadius: StudioTokens.radiusMd,
+        border: Border.all(color: theme.borderHairline),
+      ),
+      child: Padding(
+        padding: const EdgeInsetsDirectional.all(4),
+        child: Row(
+          children: [
+            for (final (tab, label) in tabs)
+              Expanded(
+                child: _SegmentTabButton(
+                  label: label,
+                  isSelected: activeTab == tab,
+                  onTap: () => onChanged(tab),
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _SegmentTabButton extends StatelessWidget {
+  const _SegmentTabButton({
+    required this.label,
+    required this.isSelected,
+    required this.onTap,
+  });
+
+  final String label;
+  final bool isSelected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = StudioThemeExtension.of(context);
+    return Semantics(
+      button: true,
+      selected: isSelected,
+      label: label,
+      child: Material(
+        color: isSelected ? theme.accentSurfaceTint : Colors.transparent,
+        shape: RoundedRectangleBorder(
+          borderRadius: StudioTokens.radiusSm,
+          side: BorderSide(
+            color: isSelected ? theme.borderActive : Colors.transparent,
+          ),
+        ),
+        child: InkWell(
+          borderRadius: StudioTokens.radiusSm,
+          onTap: onTap,
+          child: ConstrainedBox(
+            constraints:
+                const BoxConstraints(minHeight: StudioTokens.minTapTarget),
+            child: Padding(
+              padding: const EdgeInsetsDirectional.symmetric(
+                horizontal: StudioTokens.spaceXs,
+              ),
+              child: ExcludeSemantics(
+                child: Center(
+                  child: Text(
+                    label,
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      color:
+                          isSelected ? theme.textPrimary : theme.textSecondary,
+                      fontSize: 13,
+                      fontWeight:
+                          isSelected ? FontWeight.w700 : FontWeight.w500,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
         ),
       ),
     );
@@ -372,8 +444,9 @@ class _MetricSliderRow extends StatelessWidget {
             value: value.clamp(min, max),
             min: min,
             max: max,
-            activeColor: theme.textPrimary,
+            activeColor: theme.accentSignal,
             inactiveColor: theme.surfaceControl,
+            thumbColor: theme.textPrimary,
             onChanged: onChanged,
           ),
         ),
@@ -406,15 +479,16 @@ class _ChoiceTile extends StatelessWidget {
       selected: isSelected,
       label: semanticLabel,
       child: Material(
-        color: theme.surfaceControl,
+        color: isSelected ? theme.accentSurfaceTint : theme.surfaceControl,
         shape: RoundedRectangleBorder(
-          borderRadius: StudioTokens.radiusSm,
+          borderRadius: StudioTokens.radiusMd,
           side: BorderSide(
             color: isSelected ? theme.borderActive : theme.borderHairline,
+            width: isSelected ? 1.5 : 1,
           ),
         ),
         child: InkWell(
-          borderRadius: StudioTokens.radiusSm,
+          borderRadius: StudioTokens.radiusMd,
           onTap: onTap,
           child: ConstrainedBox(
             constraints: const BoxConstraints(
@@ -433,36 +507,63 @@ class _ChoiceTile extends StatelessWidget {
                       Icon(
                         CupertinoIcons.checkmark,
                         size: 12,
-                        color: theme.textPrimary,
+                        color: theme.accentSignal,
                       ),
                       const SizedBox(width: StudioTokens.spaceXs),
                     ],
-                    Text(
-                      label,
-                      style: TextStyle(
-                        color: isSelected
-                            ? theme.textPrimary
-                            : theme.textSecondary,
-                        fontSize: 13,
-                        fontWeight:
-                            isSelected ? FontWeight.w600 : FontWeight.w500,
+                    Flexible(
+                      child: Text(
+                        label,
+                        style: TextStyle(
+                          color: isSelected
+                              ? theme.textPrimary
+                              : theme.textSecondary,
+                          fontSize: 13,
+                          fontWeight:
+                              isSelected ? FontWeight.w700 : FontWeight.w500,
+                        ),
                       ),
                     ),
                     if (trailingBadge case final badge?) ...[
                       const SizedBox(width: StudioTokens.spaceXs),
-                      Text(
-                        badge,
-                        style: TextStyle(
-                          color: theme.textSecondary,
-                          fontSize: 10,
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
+                      _ProLockBadge(label: badge),
                     ],
                   ],
                 ),
               ),
             ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _ProLockBadge extends StatelessWidget {
+  const _ProLockBadge({required this.label});
+
+  final String label;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = StudioThemeExtension.of(context);
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: theme.accentProTint,
+        borderRadius: StudioTokens.radiusPill,
+        border: Border.all(color: theme.accentPro),
+      ),
+      child: Padding(
+        padding: const EdgeInsetsDirectional.symmetric(
+          horizontal: StudioTokens.spaceXs,
+          vertical: 2,
+        ),
+        child: Text(
+          label,
+          style: TextStyle(
+            color: theme.accentPro,
+            fontSize: 10,
+            fontWeight: FontWeight.w800,
           ),
         ),
       ),
@@ -505,10 +606,14 @@ class _ColorSwatchButton extends StatelessWidget {
                     color: color,
                     shape: BoxShape.circle,
                     border: Border.all(
-                      color:
-                          isSelected ? theme.textPrimary : theme.borderHairline,
+                      color: isSelected
+                          ? theme.borderActive
+                          : theme.borderHairline,
                       width: isSelected ? 2.5 : 1,
                     ),
+                    boxShadow: isSelected
+                        ? StudioTokens.primaryGlowShadows
+                        : StudioTokens.cardElevationShadows,
                   ),
                   child: const SizedBox(width: 28, height: 28),
                 ),
@@ -532,6 +637,7 @@ class _CueListPanel extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final theme = StudioThemeExtension.of(context);
     final l10n = AppLocalizations.of(context);
     final notifier = ref.read(bannerSessionProvider.notifier);
     final isPro = ref.watch(isProEntitledProvider);
@@ -557,6 +663,12 @@ class _CueListPanel extends ConsumerWidget {
         const SizedBox(height: StudioTokens.spaceXs),
         OutlinedButton.icon(
           style: OutlinedButton.styleFrom(
+            backgroundColor: theme.surfaceControl,
+            foregroundColor: theme.textPrimary,
+            side: BorderSide(color: theme.borderHairline),
+            shape: const RoundedRectangleBorder(
+              borderRadius: StudioTokens.radiusMd,
+            ),
             minimumSize: const Size(
               StudioTokens.minTapTarget,
               StudioTokens.minTapTarget,
@@ -605,11 +717,12 @@ class _CueRowTile extends StatelessWidget {
     return Padding(
       padding: const EdgeInsetsDirectional.only(bottom: StudioTokens.spaceXs),
       child: Material(
-        color: theme.surfaceControl,
+        color: isSelected ? theme.accentSurfaceTint : theme.surfaceControl,
         shape: RoundedRectangleBorder(
-          borderRadius: StudioTokens.radiusSm,
+          borderRadius: StudioTokens.radiusMd,
           side: BorderSide(
             color: isSelected ? theme.borderActive : theme.borderHairline,
+            width: isSelected ? 1.5 : 1,
           ),
         ),
         child: ConstrainedBox(
@@ -662,7 +775,7 @@ class _CueRowButton extends StatelessWidget {
       selected: isSelected,
       label: displayText,
       child: InkWell(
-        borderRadius: StudioTokens.radiusSm,
+        borderRadius: StudioTokens.radiusMd,
         onTap: onSelect,
         child: ConstrainedBox(
           constraints: const BoxConstraints(
@@ -679,7 +792,7 @@ class _CueRowButton extends StatelessWidget {
                     Icon(
                       CupertinoIcons.play_fill,
                       size: 11,
-                      color: theme.textPrimary,
+                      color: theme.accentSignal,
                     ),
                     const SizedBox(width: StudioTokens.spaceXs),
                   ],

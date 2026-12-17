@@ -37,6 +37,7 @@ import UIKit
     bleSyncHandler?.cleanup()
     qrScannerHandler?.cleanup()
     videoExportHandler?.cleanup()
+    iapHandler?.cleanup()
     hardwareInputHandler?.cleanup()
     super.applicationWillTerminate(application)
   }
@@ -2072,6 +2073,7 @@ private final class VideoExportHandler {
 private final class IapHandler {
   private static let lifetimeProProductId = "com.ledstudio.app.lifetime_pro"
   private let channel: FlutterMethodChannel
+  private var updatesTask: Task<Void, Never>?
 
   init(messenger: FlutterBinaryMessenger) {
     channel = FlutterMethodChannel(
@@ -2080,6 +2082,40 @@ private final class IapHandler {
     )
     channel.setMethodCallHandler { [weak self] call, result in
       self?.handle(call, result: result)
+    }
+    if #available(iOS 15.0, *) {
+      updatesTask = listenForTransactionUpdates()
+    }
+  }
+
+  deinit {
+    updatesTask?.cancel()
+  }
+
+  func cleanup() {
+    updatesTask?.cancel()
+    updatesTask = nil
+  }
+
+  @available(iOS 15.0, *)
+  private func listenForTransactionUpdates() -> Task<Void, Never> {
+    Task.detached {
+      for await result in Transaction.updates {
+        if Task.isCancelled { break }
+        if let transaction = try? Self.checkVerified(result) {
+          await transaction.finish()
+        }
+      }
+    }
+  }
+
+  @available(iOS 15.0, *)
+  private static func checkVerified<T>(_ result: VerificationResult<T>) throws -> T {
+    switch result {
+    case .unverified(_, let error):
+      throw error
+    case .verified(let safe):
+      return safe
     }
   }
 
