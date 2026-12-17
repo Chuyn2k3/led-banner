@@ -1,5 +1,6 @@
-import 'package:flutter/widgets.dart';
+import 'dart:async';
+import 'package:led_banner_studio/bootstrap.dart';
 
 void main() {
-  runApp(const SizedBox.shrink());
+  unawaited(bootstrap());
 }
