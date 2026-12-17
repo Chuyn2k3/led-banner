@@ -1,0 +1,299 @@
+import 'dart:async';
+
+import 'package:clock/clock.dart';
+import 'package:flutter/foundation.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:led_banner_studio/core/clock/clock_provider.dart';
+import 'package:led_banner_studio/core/result/result.dart';
+import 'package:led_banner_studio/data/models/entitlement_record.dart';
+import 'package:led_banner_studio/data/repositories/entitlement_repository.dart';
+import 'package:led_banner_studio/services/monetization/ad_gateway.dart';
+import 'package:led_banner_studio/services/monetization/iap_gateway.dart';
+
+@immutable
+final class EntitlementViewState {
+  const EntitlementViewState({
+    required this.isLifetimePro,
+    required this.rewardedExpiresAtUtcMs,
+    required this.isRewardedAdLoaded,
+    required this.isBusy,
+    this.failure,
+  });
+
+  const EntitlementViewState.initial()
+      : isLifetimePro = false,
+        rewardedExpiresAtUtcMs = 0,
+        isRewardedAdLoaded = false,
+        isBusy = false,
+        failure = null;
+
+  final bool isLifetimePro;
+  final int rewardedExpiresAtUtcMs;
+  final bool isRewardedAdLoaded;
+  final bool isBusy;
+  final Failure? failure;
+
+  EntitlementViewState copyWith({
+    bool? isLifetimePro,
+    int? rewardedExpiresAtUtcMs,
+    bool? isRewardedAdLoaded,
+    bool? isBusy,
+    Failure? failure,
+    bool clearFailure = false,
+  }) {
+    return EntitlementViewState(
+      isLifetimePro: isLifetimePro ?? this.isLifetimePro,
+      rewardedExpiresAtUtcMs:
+          rewardedExpiresAtUtcMs ?? this.rewardedExpiresAtUtcMs,
+      isRewardedAdLoaded: isRewardedAdLoaded ?? this.isRewardedAdLoaded,
+      isBusy: isBusy ?? this.isBusy,
+      failure: clearFailure ? null : (failure ?? this.failure),
+    );
+  }
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is EntitlementViewState &&
+          runtimeType == other.runtimeType &&
+          isLifetimePro == other.isLifetimePro &&
+          rewardedExpiresAtUtcMs == other.rewardedExpiresAtUtcMs &&
+          isRewardedAdLoaded == other.isRewardedAdLoaded &&
+          isBusy == other.isBusy &&
+          failure == other.failure;
+
+  @override
+  int get hashCode => Object.hash(
+        runtimeType,
+        isLifetimePro,
+        rewardedExpiresAtUtcMs,
+        isRewardedAdLoaded,
+        isBusy,
+        failure,
+      );
+}
+
+class EntitlementNotifier extends Notifier<EntitlementViewState> {
+  static const Duration _rewardedPassDuration = Duration(hours: 24);
+
+  late EntitlementRepository _repo;
+  late IapGateway _iap;
+  late AdGateway _ads;
+  late Clock _clock;
+
+  StreamSubscription<EntitlementRecord>? _entitlementSub;
+  bool _isDisposed = false;
+
+  @override
+  EntitlementViewState build() {
+    _isDisposed = false;
+    _repo = ref.read(entitlementRepositoryProvider);
+    _iap = ref.read(iapGatewayProvider);
+    _ads = ref.read(adGatewayProvider);
+    _clock = ref.read(clockProvider);
+
+    unawaited(_entitlementSub?.cancel());
+    _entitlementSub = _repo.watchEntitlement().listen((record) {
+      if (_isDisposed) return;
+      state = state.copyWith(
+        isLifetimePro: record.isLifetimePro,
+        rewardedExpiresAtUtcMs: record.rewardedExpiresAtUtcMs,
+        isRewardedAdLoaded: !record.isLifetimePro && state.isRewardedAdLoaded,
+      );
+    });
+
+    ref.onDispose(() {
+      _isDisposed = true;
+      unawaited(_entitlementSub?.cancel());
+      _entitlementSub = null;
+    });
+
+    return const EntitlementViewState.initial();
+  }
+
+  Future<void> initializeAndRestore({bool preloadAd = true}) async {
+    if (_isDisposed) return;
+
+    final cached = await _repo.readEntitlement();
+    if (_isDisposed) return;
+
+    state = state.copyWith(
+      isLifetimePro: cached.isLifetimePro,
+      rewardedExpiresAtUtcMs: cached.rewardedExpiresAtUtcMs,
+      isRewardedAdLoaded: !cached.isLifetimePro && state.isRewardedAdLoaded,
+    );
+
+    final restored = await _iap.restorePurchases();
+    if (_isDisposed) return;
+
+    final restoredPro = restored is Ok<bool, IapFailure> && restored.value;
+    if (restoredPro && !cached.isLifetimePro) {
+      final persisted = await _repo.setLifetimePro(true);
+      if (_isDisposed) return;
+      if (persisted case Ok(:final value)) {
+        state = state.copyWith(
+          isLifetimePro: value.isLifetimePro,
+          rewardedExpiresAtUtcMs: value.rewardedExpiresAtUtcMs,
+          isRewardedAdLoaded: false,
+        );
+      }
+    }
+
+    final hasLifetime = cached.isLifetimePro || restoredPro;
+    if (hasLifetime) {
+      // Zero-ad Pro contract: never initialize or preload Ad SDK for Pro users.
+      return;
+    }
+
+    if (preloadAd) {
+      await preloadRewardedAdIfEligible();
+    }
+  }
+
+  Future<void> preloadRewardedAdIfEligible() async {
+    if (_isDisposed || state.isLifetimePro) return;
+
+    final latest = await _repo.readEntitlement();
+    if (_isDisposed || state.isLifetimePro || latest.isLifetimePro) return;
+
+    if (!_ads.isInitialized) {
+      await _ads.initialize();
+      if (_isDisposed || state.isLifetimePro) return;
+    }
+
+    final loaded = await _ads.preloadRewardedAd();
+    if (_isDisposed || state.isLifetimePro) return;
+    state = state.copyWith(isRewardedAdLoaded: loaded);
+  }
+
+  Future<Result<void, IapFailure>> purchaseLifetimePro() async {
+    if (_isDisposed) {
+      return const Err(IapUnavailable());
+    }
+
+    state = state.copyWith(isBusy: true, clearFailure: true);
+    final result = await _iap.purchaseLifetimePro();
+    if (_isDisposed) {
+      return const Err(IapUnavailable());
+    }
+
+    switch (result) {
+      case Ok(value: true):
+        final persistResult = await _persistLifetimePro();
+        return switch (persistResult) {
+          Ok() => const Ok(null),
+          Err(:final failure) => Err(failure),
+        };
+      case Ok(value: false):
+        state = state.copyWith(isBusy: false);
+        return const Err(IapCancelled());
+      case Err(:final failure):
+        state = state.copyWith(isBusy: false, failure: failure);
+        return Err(failure);
+    }
+  }
+
+  Future<Result<bool, IapFailure>> restorePurchases() async {
+    if (_isDisposed) {
+      return const Err(IapUnavailable());
+    }
+
+    state = state.copyWith(isBusy: true, clearFailure: true);
+    final result = await _iap.restorePurchases();
+    if (_isDisposed) {
+      return const Err(IapUnavailable());
+    }
+
+    switch (result) {
+      case Ok(value: true):
+        return _persistLifetimePro();
+      case Ok(value: false):
+        state = state.copyWith(isBusy: false);
+        return const Ok(false);
+      case Err(:final failure):
+        state = state.copyWith(isBusy: false, failure: failure);
+        return Err(failure);
+    }
+  }
+
+  Future<Result<bool, IapFailure>> _persistLifetimePro() async {
+    final persisted = await _repo.setLifetimePro(true);
+    if (_isDisposed) {
+      return const Err(IapUnavailable());
+    }
+    switch (persisted) {
+      case Ok(:final value):
+        state = state.copyWith(
+          isLifetimePro: value.isLifetimePro,
+          rewardedExpiresAtUtcMs: value.rewardedExpiresAtUtcMs,
+          isRewardedAdLoaded: false,
+          isBusy: false,
+          clearFailure: true,
+        );
+        return const Ok(true);
+      case Err(:final failure):
+        state = state.copyWith(isBusy: false, failure: failure);
+        return const Err(IapPurchaseFailed());
+    }
+  }
+
+  Future<RewardedAdOutcome> watchRewardedAdFor24h() async {
+    if (_isDisposed) {
+      return const RewardedNoFill();
+    }
+
+    state = state.copyWith(isBusy: true, clearFailure: true);
+    final outcome = await _ads.showRewardedAd();
+    if (_isDisposed) {
+      return const RewardedNoFill();
+    }
+
+    switch (outcome) {
+      case RewardedGranted():
+        final expiresAt = _clock
+            .now()
+            .toUtc()
+            .add(_rewardedPassDuration)
+            .millisecondsSinceEpoch;
+        final persisted = await _repo.grantRewardedPro(expiresAt);
+        if (_isDisposed) {
+          return const RewardedNoFill();
+        }
+        switch (persisted) {
+          case Ok(:final value):
+            state = state.copyWith(
+              isLifetimePro: value.isLifetimePro,
+              rewardedExpiresAtUtcMs: value.rewardedExpiresAtUtcMs,
+              isRewardedAdLoaded: _ads.isRewardedAdLoaded,
+              isBusy: false,
+              clearFailure: true,
+            );
+          case Err(:final failure):
+            state = state.copyWith(
+              isRewardedAdLoaded: _ads.isRewardedAdLoaded,
+              isBusy: false,
+              failure: failure,
+            );
+        }
+      case RewardedDismissed():
+      case RewardedNoFill():
+        state = state.copyWith(
+          isRewardedAdLoaded: _ads.isRewardedAdLoaded,
+          isBusy: false,
+        );
+    }
+
+    return outcome;
+  }
+}
+
+final entitlementProvider =
+    NotifierProvider<EntitlementNotifier, EntitlementViewState>(
+  EntitlementNotifier.new,
+);
+
+final isProEntitledProvider = Provider<bool>((ref) {
+  final state = ref.watch(entitlementProvider);
+  final nowMs = ref.watch(clockProvider).now().toUtc().millisecondsSinceEpoch;
+  return state.isLifetimePro || state.rewardedExpiresAtUtcMs > nowMs;
+});
