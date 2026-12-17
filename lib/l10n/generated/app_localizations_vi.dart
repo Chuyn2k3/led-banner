@@ -220,4 +220,81 @@ class AppLocalizationsVi extends AppLocalizations {
 
   @override
   String get cancelAction => 'Hủy';
+
+  @override
+  String get templatesTab => 'Mẫu sẵn';
+
+  @override
+  String get savedTab => 'Đã lưu';
+
+  @override
+  String get saveCurrentAction => 'Lưu bảng này';
+
+  @override
+  String get noSavedBannersYet => 'Chưa có bảng lưu nào';
+
+  @override
+  String get pinAction => 'Ghim';
+
+  @override
+  String get unpinAction => 'Bỏ ghim';
+
+  @override
+  String get deleteAction => 'Xóa';
+
+  @override
+  String get exportAction => 'Xuất MP4';
+
+  @override
+  String get exportTitle => 'Xuất Video MP4';
+
+  @override
+  String get resolution720pFree => '720p 60fps (Miễn phí)';
+
+  @override
+  String get resolution1080pPro => '1080p 60fps Sạch (Pro)';
+
+  @override
+  String exportingProgress(int percent) {
+    return 'Đang kết xuất $percent%';
+  }
+
+  @override
+  String get exportCompleted => 'Video đã sẵn sàng';
+
+  @override
+  String get shareVideoAction => 'Chia sẻ Video';
+
+  @override
+  String get proUnlockTitle => 'LED Studio Pro';
+
+  @override
+  String get proLifetimeAction => 'Mở khóa Pro Trọn đời';
+
+  @override
+  String get restorePurchasesAction => 'Khôi phục Giao dịch';
+
+  @override
+  String get watchVideoFor24hAction => 'Xem video ngắn mở thử Pro 24h';
+
+  @override
+  String get proActiveBadge => 'Đã kích hoạt Pro Trọn đời';
+
+  @override
+  String get pro24hActiveBadge => 'Đang dùng thử Pro 24h';
+
+  @override
+  String get freeLimitReached => 'Bản miễn phí cho phép lưu tối đa 5 bảng';
+
+  @override
+  String get templateAirportTitle => 'Đón khách Sân bay';
+
+  @override
+  String get templateConcertTitle => 'Cổ vũ Concert';
+
+  @override
+  String get templateCarTitle => 'Kính ô tô HUD';
+
+  @override
+  String get templateCafeTitle => 'Gọi đồ Quầy bar';
 }

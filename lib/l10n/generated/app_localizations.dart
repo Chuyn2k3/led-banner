@@ -493,6 +493,156 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Cancel'**
   String get cancelAction;
+
+  /// No description provided for @templatesTab.
+  ///
+  /// In en, this message translates to:
+  /// **'Templates'**
+  String get templatesTab;
+
+  /// No description provided for @savedTab.
+  ///
+  /// In en, this message translates to:
+  /// **'Saved'**
+  String get savedTab;
+
+  /// No description provided for @saveCurrentAction.
+  ///
+  /// In en, this message translates to:
+  /// **'Save Current'**
+  String get saveCurrentAction;
+
+  /// No description provided for @noSavedBannersYet.
+  ///
+  /// In en, this message translates to:
+  /// **'No saved banners yet'**
+  String get noSavedBannersYet;
+
+  /// No description provided for @pinAction.
+  ///
+  /// In en, this message translates to:
+  /// **'Pin'**
+  String get pinAction;
+
+  /// No description provided for @unpinAction.
+  ///
+  /// In en, this message translates to:
+  /// **'Unpin'**
+  String get unpinAction;
+
+  /// No description provided for @deleteAction.
+  ///
+  /// In en, this message translates to:
+  /// **'Delete'**
+  String get deleteAction;
+
+  /// No description provided for @exportAction.
+  ///
+  /// In en, this message translates to:
+  /// **'Export'**
+  String get exportAction;
+
+  /// No description provided for @exportTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Export MP4 Video'**
+  String get exportTitle;
+
+  /// No description provided for @resolution720pFree.
+  ///
+  /// In en, this message translates to:
+  /// **'720p 60fps (Free)'**
+  String get resolution720pFree;
+
+  /// No description provided for @resolution1080pPro.
+  ///
+  /// In en, this message translates to:
+  /// **'1080p 60fps Clean (Pro)'**
+  String get resolution1080pPro;
+
+  /// No description provided for @exportingProgress.
+  ///
+  /// In en, this message translates to:
+  /// **'Rendering {percent}%'**
+  String exportingProgress(int percent);
+
+  /// No description provided for @exportCompleted.
+  ///
+  /// In en, this message translates to:
+  /// **'Video ready to share'**
+  String get exportCompleted;
+
+  /// No description provided for @shareVideoAction.
+  ///
+  /// In en, this message translates to:
+  /// **'Share Video'**
+  String get shareVideoAction;
+
+  /// No description provided for @proUnlockTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'LED Studio Pro'**
+  String get proUnlockTitle;
+
+  /// No description provided for @proLifetimeAction.
+  ///
+  /// In en, this message translates to:
+  /// **'Unlock Lifetime Pro'**
+  String get proLifetimeAction;
+
+  /// No description provided for @restorePurchasesAction.
+  ///
+  /// In en, this message translates to:
+  /// **'Restore Purchases'**
+  String get restorePurchasesAction;
+
+  /// No description provided for @watchVideoFor24hAction.
+  ///
+  /// In en, this message translates to:
+  /// **'Unlock 24h via Short Video'**
+  String get watchVideoFor24hAction;
+
+  /// No description provided for @proActiveBadge.
+  ///
+  /// In en, this message translates to:
+  /// **'Lifetime Pro Active'**
+  String get proActiveBadge;
+
+  /// No description provided for @pro24hActiveBadge.
+  ///
+  /// In en, this message translates to:
+  /// **'24h Pro Pass Active'**
+  String get pro24hActiveBadge;
+
+  /// No description provided for @freeLimitReached.
+  ///
+  /// In en, this message translates to:
+  /// **'Free tier allows up to 5 saved banners'**
+  String get freeLimitReached;
+
+  /// No description provided for @templateAirportTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Airport Pickup'**
+  String get templateAirportTitle;
+
+  /// No description provided for @templateConcertTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Concert Cheering'**
+  String get templateConcertTitle;
+
+  /// No description provided for @templateCarTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Car Courtesy HUD'**
+  String get templateCarTitle;
+
+  /// No description provided for @templateCafeTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Bar & Cafe Order'**
+  String get templateCafeTitle;
 }
 
 class _AppLocalizationsDelegate

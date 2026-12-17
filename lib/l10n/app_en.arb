@@ -107,5 +107,35 @@
     }
   },
   "syncQrReady": "Synced and ready",
-  "cancelAction": "Cancel"
+  "cancelAction": "Cancel",
+  "templatesTab": "Templates",
+  "savedTab": "Saved",
+  "saveCurrentAction": "Save Current",
+  "noSavedBannersYet": "No saved banners yet",
+  "pinAction": "Pin",
+  "unpinAction": "Unpin",
+  "deleteAction": "Delete",
+  "exportAction": "Export",
+  "exportTitle": "Export MP4 Video",
+  "resolution720pFree": "720p 60fps (Free)",
+  "resolution1080pPro": "1080p 60fps Clean (Pro)",
+  "exportingProgress": "Rendering {percent}%",
+  "@exportingProgress": {
+    "placeholders": {
+      "percent": { "type": "int" }
+    }
+  },
+  "exportCompleted": "Video ready to share",
+  "shareVideoAction": "Share Video",
+  "proUnlockTitle": "LED Studio Pro",
+  "proLifetimeAction": "Unlock Lifetime Pro",
+  "restorePurchasesAction": "Restore Purchases",
+  "watchVideoFor24hAction": "Unlock 24h via Short Video",
+  "proActiveBadge": "Lifetime Pro Active",
+  "pro24hActiveBadge": "24h Pro Pass Active",
+  "freeLimitReached": "Free tier allows up to 5 saved banners",
+  "templateAirportTitle": "Airport Pickup",
+  "templateConcertTitle": "Concert Cheering",
+  "templateCarTitle": "Car Courtesy HUD",
+  "templateCafeTitle": "Bar & Cafe Order"
 }

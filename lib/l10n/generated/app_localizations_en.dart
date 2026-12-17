@@ -220,4 +220,81 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get cancelAction => 'Cancel';
+
+  @override
+  String get templatesTab => 'Templates';
+
+  @override
+  String get savedTab => 'Saved';
+
+  @override
+  String get saveCurrentAction => 'Save Current';
+
+  @override
+  String get noSavedBannersYet => 'No saved banners yet';
+
+  @override
+  String get pinAction => 'Pin';
+
+  @override
+  String get unpinAction => 'Unpin';
+
+  @override
+  String get deleteAction => 'Delete';
+
+  @override
+  String get exportAction => 'Export';
+
+  @override
+  String get exportTitle => 'Export MP4 Video';
+
+  @override
+  String get resolution720pFree => '720p 60fps (Free)';
+
+  @override
+  String get resolution1080pPro => '1080p 60fps Clean (Pro)';
+
+  @override
+  String exportingProgress(int percent) {
+    return 'Rendering $percent%';
+  }
+
+  @override
+  String get exportCompleted => 'Video ready to share';
+
+  @override
+  String get shareVideoAction => 'Share Video';
+
+  @override
+  String get proUnlockTitle => 'LED Studio Pro';
+
+  @override
+  String get proLifetimeAction => 'Unlock Lifetime Pro';
+
+  @override
+  String get restorePurchasesAction => 'Restore Purchases';
+
+  @override
+  String get watchVideoFor24hAction => 'Unlock 24h via Short Video';
+
+  @override
+  String get proActiveBadge => 'Lifetime Pro Active';
+
+  @override
+  String get pro24hActiveBadge => '24h Pro Pass Active';
+
+  @override
+  String get freeLimitReached => 'Free tier allows up to 5 saved banners';
+
+  @override
+  String get templateAirportTitle => 'Airport Pickup';
+
+  @override
+  String get templateConcertTitle => 'Concert Cheering';
+
+  @override
+  String get templateCarTitle => 'Car Courtesy HUD';
+
+  @override
+  String get templateCafeTitle => 'Bar & Cafe Order';
 }
