@@ -13,6 +13,7 @@ abstract final class StudioTokens {
   static const Color actionPrimaryBg = Color(0xFFF5F5F7);
   static const Color actionPrimaryFg = Color(0xFF000000);
   static const Color accentSignal = Color(0xFF0A84FF);
+  static const Color glyphMaskWhite = Color(0xFFFFFFFF);
 
   // Curated High-Luminance LED Swatches
   static const List<Color> ledSwatches = [

@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/painting.dart';
 import 'package:led_banner_studio/features/led_engine/domain/banner_config.dart';
+import 'package:led_banner_studio/theme/studio_tokens.dart';
 
 @immutable
 final class ResolvedMatrixMetrics {
@@ -35,8 +36,6 @@ final class ResolvedMatrixMetrics {
 }
 
 abstract final class SmartDistanceCalculator {
-  static const Color _pureBlack = Color(0xFF000000);
-
   static ResolvedMatrixMetrics resolve(BannerConfig config) {
     final (rows, speed, weight) = switch (config.distancePreset) {
       DistancePreset.near3m => (32, 140.0, FontWeight.w700),
@@ -57,8 +56,9 @@ abstract final class SmartDistanceCalculator {
     return ResolvedMatrixMetrics(
       matrixRows: rows,
       velocityDpPerSec: speed,
-      effectiveBackgroundColor:
-          forcePureBlack ? _pureBlack : config.backgroundColor,
+      effectiveBackgroundColor: forcePureBlack
+          ? StudioTokens.canvasPureBlack
+          : config.backgroundColor,
       fontWeight: weight,
     );
   }

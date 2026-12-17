@@ -2,6 +2,7 @@ import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:flutter/painting.dart';
+import 'package:led_banner_studio/theme/studio_tokens.dart';
 
 final class RasterizedGlyphStrip {
   const RasterizedGlyphStrip({
@@ -32,7 +33,7 @@ abstract final class GlyphMatrixRasterizer {
       text: TextSpan(
         text: displayText,
         style: TextStyle(
-          color: const Color(0xFFFFFFFF),
+          color: StudioTokens.glyphMaskWhite,
           fontSize: safeRows * 0.82,
           fontWeight: fontWeight,
           height: 1,
