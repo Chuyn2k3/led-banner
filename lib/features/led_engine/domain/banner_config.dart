@@ -111,7 +111,7 @@ final class BannerConfig {
     bool? isWristShakeEnabled,
   }) {
     return BannerConfig(
-      cues: cues ?? this.cues,
+      cues: cues != null ? List<CueItem>.unmodifiable(cues) : this.cues,
       activeCueIndex: activeCueIndex ?? this.activeCueIndex,
       surfaceType: surfaceType ?? this.surfaceType,
       dotMaskShape: dotMaskShape ?? this.dotMaskShape,

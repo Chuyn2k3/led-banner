@@ -1,6 +1,8 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/painting.dart';
 import 'package:led_banner_studio/features/led_engine/domain/banner_config.dart';
 
+@immutable
 final class ResolvedMatrixMetrics {
   const ResolvedMatrixMetrics({
     required this.matrixRows,
@@ -13,6 +15,23 @@ final class ResolvedMatrixMetrics {
   final double velocityDpPerSec;
   final Color effectiveBackgroundColor;
   final FontWeight fontWeight;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is ResolvedMatrixMetrics &&
+          other.matrixRows == matrixRows &&
+          other.velocityDpPerSec == velocityDpPerSec &&
+          other.effectiveBackgroundColor == effectiveBackgroundColor &&
+          other.fontWeight == fontWeight;
+
+  @override
+  int get hashCode => Object.hash(
+        matrixRows,
+        velocityDpPerSec,
+        effectiveBackgroundColor,
+        fontWeight,
+      );
 }
 
 abstract final class SmartDistanceCalculator {
@@ -25,7 +44,9 @@ abstract final class SmartDistanceCalculator {
       DistancePreset.far40m => (12, 300.0, FontWeight.w900),
       DistancePreset.custom => (
           config.customMatrixRows.clamp(10, 48),
-          config.customVelocityDpPerSec.clamp(40.0, 500.0),
+          config.customVelocityDpPerSec.isFinite
+              ? config.customVelocityDpPerSec.clamp(40.0, 500.0)
+              : 220.0,
           FontWeight.w800,
         ),
     };
