@@ -1,0 +1,94 @@
+import 'package:flutter/foundation.dart';
+import 'package:led_banner_studio/features/led_engine/domain/banner_config.dart';
+
+@immutable
+final class SyncScrollTiming {
+  const SyncScrollTiming({
+    required this.clockOffsetMs,
+    required this.sessionStartMonoMs,
+    required this.slotIndex,
+    required this.totalSlots,
+    required this.readMonoMs,
+    this.slotAspectRatio = 16 / 9,
+  });
+
+  final int clockOffsetMs;
+  final int sessionStartMonoMs;
+  final int slotIndex;
+  final int totalSlots;
+  final double slotAspectRatio;
+  final int Function() readMonoMs;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is SyncScrollTiming &&
+          other.clockOffsetMs == clockOffsetMs &&
+          other.sessionStartMonoMs == sessionStartMonoMs &&
+          other.slotIndex == slotIndex &&
+          other.totalSlots == totalSlots &&
+          other.slotAspectRatio == slotAspectRatio &&
+          other.readMonoMs == readMonoMs;
+
+  @override
+  int get hashCode => Object.hash(
+        clockOffsetMs,
+        sessionStartMonoMs,
+        slotIndex,
+        totalSlots,
+        slotAspectRatio,
+        readMonoMs,
+      );
+}
+
+abstract final class SyncedScrollMath {
+  static double positiveMod(double value, double modulus) {
+    if (!value.isFinite || !modulus.isFinite || modulus <= 0) {
+      return 0;
+    }
+    return ((value % modulus) + modulus) % modulus;
+  }
+
+  static ({double cellX, double cellY}) computeLocalScrollOffset({
+    required SyncScrollTiming timing,
+    required ScrollDirection direction,
+    required double velocityCellsPerSec,
+    required double repeatWidthCells,
+    required double repeatHeightCells,
+    required int matrixRows,
+  }) {
+    final rawElapsedSec = (timing.readMonoMs() +
+            timing.clockOffsetMs -
+            timing.sessionStartMonoMs) /
+        1000.0;
+    final elapsedSec = rawElapsedSec.isFinite ? rawElapsedSec : 0.0;
+    final safeVelocity =
+        velocityCellsPerSec.isFinite ? velocityCellsPerSec : 0.0;
+    final motionCells = safeVelocity * elapsedSec;
+    final slotWidthCells =
+        timing.slotIndex * timing.slotAspectRatio * matrixRows;
+
+    return switch (direction) {
+      ScrollDirection.left => (
+          cellX: positiveMod(motionCells + slotWidthCells, repeatWidthCells),
+          cellY: 0.0,
+        ),
+      ScrollDirection.right => (
+          cellX: positiveMod(-motionCells + slotWidthCells, repeatWidthCells),
+          cellY: 0.0,
+        ),
+      ScrollDirection.up => (
+          cellX: positiveMod(slotWidthCells, repeatWidthCells),
+          cellY: positiveMod(motionCells, repeatHeightCells),
+        ),
+      ScrollDirection.down => (
+          cellX: positiveMod(slotWidthCells, repeatWidthCells),
+          cellY: positiveMod(-motionCells, repeatHeightCells),
+        ),
+      ScrollDirection.staticCenter => (
+          cellX: positiveMod(slotWidthCells, repeatWidthCells),
+          cellY: 0.0,
+        ),
+    };
+  }
+}
