@@ -32,7 +32,17 @@ Future<void> bootstrap() async {
 
   final shaders = await ShaderBundle.load();
   const clock = Clock();
-  final database = await openAppDatabase();
+  final database = await () async {
+    try {
+      return await openAppDatabase();
+    } on Object catch (error, stackTrace) {
+      debugPrint(
+        'Persistent DB open failed, using in-memory fallback: '
+        '$error\n$stackTrace',
+      );
+      return openInMemoryFallbackDatabase();
+    }
+  }();
   final presetRepository = PresetRepository(database, clock);
   final entitlementRepository = EntitlementRepository(database, clock);
   final displayGateway = SystemDisplayHardwareGateway();

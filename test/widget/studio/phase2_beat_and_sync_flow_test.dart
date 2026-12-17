@@ -47,7 +47,7 @@ Future<_Phase2TestHarness> _createHarness(
   bool grantPro = true,
 }) async {
   final db = AppDatabase(NativeDatabase.memory());
-  final resolvedClock = clock ?? const Clock();
+  final resolvedClock = clock ?? Clock.fixed(DateTime.utc(2026, 12, 17));
   final presetRepo = PresetRepository(db, resolvedClock);
   final entitlementRepo = EntitlementRepository(db, resolvedClock);
   if (grantPro) {
@@ -159,9 +159,10 @@ void main() {
           greaterThan(0.0),
         );
 
+        await harness.container
+            .read(beatReactiveProvider.notifier)
+            .setEnabled(false);
         await tester.pumpWidget(const SizedBox.shrink());
-        harness.container.dispose();
-        await tester.pump(const Duration(milliseconds: 1));
       },
     );
 
@@ -228,8 +229,6 @@ void main() {
         expect(find.byType(DynamicQrCard), findsNothing);
 
         await tester.pumpWidget(const SizedBox.shrink());
-        harness.container.dispose();
-        await tester.pump(const Duration(milliseconds: 1));
       },
     );
 
@@ -349,8 +348,6 @@ void main() {
         expect(ledView.syncTiming!.totalSlots, 3);
 
         await tester.pumpWidget(const SizedBox.shrink());
-        harness.container.dispose();
-        await tester.pump(const Duration(milliseconds: 1));
       },
     );
 
@@ -426,9 +423,13 @@ void main() {
             lessThanOrEqualTo(logicalSize.width + 0.5),
           );
 
+          await harness.container
+              .read(beatReactiveProvider.notifier)
+              .setEnabled(false);
+          await harness.container
+              .read(crowdSyncProvider.notifier)
+              .stopSession();
           await tester.pumpWidget(const SizedBox.shrink());
-          harness.container.dispose();
-          await tester.pump(const Duration(milliseconds: 1));
         },
       );
     }
@@ -478,8 +479,6 @@ void main() {
         );
 
         await tester.pumpWidget(const SizedBox.shrink());
-        harness.container.dispose();
-        await tester.pump(const Duration(milliseconds: 1));
       },
     );
   });

@@ -34,7 +34,7 @@ ProviderContainer _createStageContainer(
   int Function()? readMonoMs,
 }) {
   final db = AppDatabase(NativeDatabase.memory());
-  const clock = Clock();
+  final clock = Clock.fixed(DateTime.utc(2026, 12, 17));
   final presetRepo = PresetRepository(db, clock);
   final entitlementRepo = EntitlementRepository(db, clock);
   final fakeIap = FakeIapGateway();
@@ -243,9 +243,8 @@ void main() {
       expect(ledView.syncTiming!.slotIndex, 1);
       expect(ledView.syncTiming!.totalSlots, 4);
 
+      await container.read(beatReactiveProvider.notifier).setEnabled(false);
       await tester.pumpWidget(const SizedBox.shrink());
-      container.dispose();
-      await tester.pump(const Duration(milliseconds: 1));
     },
   );
 }

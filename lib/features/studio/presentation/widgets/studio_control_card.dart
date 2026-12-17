@@ -448,10 +448,10 @@ class _ChoiceTile extends StatelessWidget {
                             isSelected ? FontWeight.w600 : FontWeight.w500,
                       ),
                     ),
-                    if (trailingBadge != null) ...[
+                    if (trailingBadge case final badge?) ...[
                       const SizedBox(width: StudioTokens.spaceXs),
                       Text(
-                        trailingBadge!,
+                        badge,
                         style: TextStyle(
                           color: theme.textSecondary,
                           fontSize: 10,

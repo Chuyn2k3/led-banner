@@ -40,6 +40,7 @@ class ExportSheet extends ConsumerStatefulWidget {
 
 class _ExportSheetState extends ConsumerState<ExportSheet> {
   VideoExportFailure? _shareFailure;
+  bool _isSharing = false;
 
   Future<void> _startExport({required bool isPro}) async {
     setState(() => _shareFailure = null);
@@ -58,13 +59,20 @@ class _ExportSheetState extends ConsumerState<ExportSheet> {
   }
 
   Future<void> _shareVideo() async {
-    setState(() => _shareFailure = null);
+    if (_isSharing) return;
+    setState(() {
+      _isSharing = true;
+      _shareFailure = null;
+    });
     final result =
         await ref.read(videoExportProvider.notifier).shareExportedVideo();
     if (!mounted) return;
-    if (result case Err(:final failure)) {
-      setState(() => _shareFailure = failure);
-    }
+    setState(() {
+      _isSharing = false;
+      if (result case Err(:final failure)) {
+        _shareFailure = failure;
+      }
+    });
   }
 
   String _localizeFailure(AppLocalizations l10n, VideoExportFailure failure) {
@@ -101,6 +109,7 @@ class _ExportSheetState extends ConsumerState<ExportSheet> {
               exportState: exportState,
               selectedResolution: selectedResolution,
               isPro: isPro,
+              isSharing: _isSharing,
               failureMessage: failureMessage,
               onClose: () => Navigator.of(context).pop(),
               onSelect720p: () {
@@ -132,6 +141,7 @@ class _ExportSheetBody extends StatelessWidget {
     required this.exportState,
     required this.selectedResolution,
     required this.isPro,
+    required this.isSharing,
     required this.failureMessage,
     required this.onClose,
     required this.onSelect720p,
@@ -144,6 +154,7 @@ class _ExportSheetBody extends StatelessWidget {
   final VideoExportState exportState;
   final VideoExportResolution selectedResolution;
   final bool isPro;
+  final bool isSharing;
   final String? failureMessage;
   final VoidCallback onClose;
   final VoidCallback onSelect720p;
@@ -188,6 +199,8 @@ class _ExportSheetBody extends StatelessWidget {
         ],
         _ExportPhaseSection(
           exportState: exportState,
+          isSharing: isSharing,
+          hasError: failureMessage != null,
           onStartExport: onStartExport,
           onCancelExport: onCancelExport,
           onShareVideo: onShareVideo,
@@ -326,12 +339,16 @@ class _ResolutionTile extends StatelessWidget {
 class _ExportPhaseSection extends StatelessWidget {
   const _ExportPhaseSection({
     required this.exportState,
+    required this.isSharing,
+    required this.hasError,
     required this.onStartExport,
     required this.onCancelExport,
     required this.onShareVideo,
   });
 
   final VideoExportState exportState;
+  final bool isSharing;
+  final bool hasError;
   final VoidCallback onStartExport;
   final VoidCallback onCancelExport;
   final VoidCallback onShareVideo;
@@ -346,6 +363,8 @@ class _ExportPhaseSection extends StatelessWidget {
           onCancelExport: onCancelExport,
         ),
       VideoExportPhase.completed => _ExportCompletedView(
+          isSharing: isSharing,
+          showSuccessBanner: !hasError,
           onShareVideo: onShareVideo,
           onStartExport: onStartExport,
         ),
@@ -427,10 +446,14 @@ class _ExportingProgressView extends StatelessWidget {
 
 class _ExportCompletedView extends StatelessWidget {
   const _ExportCompletedView({
+    required this.isSharing,
+    required this.showSuccessBanner,
     required this.onShareVideo,
     required this.onStartExport,
   });
 
+  final bool isSharing;
+  final bool showSuccessBanner;
   final VoidCallback onShareVideo;
   final VoidCallback onStartExport;
 
@@ -440,16 +463,19 @@ class _ExportCompletedView extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        _ExportNoticeBanner(
-          icon: CupertinoIcons.checkmark_circle_fill,
-          label: l10n.exportCompleted,
-          isSuccess: true,
-        ),
-        const SizedBox(height: StudioTokens.spaceSm),
+        if (showSuccessBanner) ...[
+          _ExportNoticeBanner(
+            icon: CupertinoIcons.checkmark_circle_fill,
+            label: l10n.exportCompleted,
+            isSuccess: true,
+          ),
+          const SizedBox(height: StudioTokens.spaceSm),
+        ],
         _ExportActionButton(
           icon: CupertinoIcons.share,
           label: l10n.shareVideoAction,
           isPrimary: true,
+          isEnabled: !isSharing,
           onPressed: onShareVideo,
         ),
         const SizedBox(height: StudioTokens.spaceSm),
@@ -522,12 +548,14 @@ class _ExportActionButton extends StatelessWidget {
     required this.label,
     required this.isPrimary,
     required this.onPressed,
+    this.isEnabled = true,
   });
 
   final IconData icon;
   final String label;
   final bool isPrimary;
   final VoidCallback onPressed;
+  final bool isEnabled;
 
   @override
   Widget build(BuildContext context) {
@@ -537,46 +565,50 @@ class _ExportActionButton extends StatelessWidget {
 
     return Semantics(
       button: true,
+      enabled: isEnabled,
       label: label,
-      child: Material(
-        color: bgColor,
-        shape: RoundedRectangleBorder(
-          borderRadius: StudioTokens.radiusMd,
-          side: isPrimary
-              ? BorderSide.none
-              : BorderSide(color: theme.borderHairline),
-        ),
-        child: InkWell(
-          borderRadius: StudioTokens.radiusMd,
-          onTap: onPressed,
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(
-              minWidth: StudioTokens.minTapTarget,
-              minHeight: StudioTokens.minTapTarget,
-            ),
-            child: Padding(
-              padding: const EdgeInsetsDirectional.symmetric(
-                horizontal: StudioTokens.spaceMd,
-                vertical: StudioTokens.spaceSm,
+      child: Opacity(
+        opacity: isEnabled ? 1.0 : 0.5,
+        child: Material(
+          color: bgColor,
+          shape: RoundedRectangleBorder(
+            borderRadius: StudioTokens.radiusMd,
+            side: isPrimary
+                ? BorderSide.none
+                : BorderSide(color: theme.borderHairline),
+          ),
+          child: InkWell(
+            borderRadius: StudioTokens.radiusMd,
+            onTap: isEnabled ? onPressed : null,
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(
+                minWidth: StudioTokens.minTapTarget,
+                minHeight: StudioTokens.minTapTarget,
               ),
-              child: ExcludeSemantics(
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    Icon(icon, size: 16, color: fgColor),
-                    const SizedBox(width: StudioTokens.spaceXs),
-                    Flexible(
-                      child: Text(
-                        label,
-                        textAlign: TextAlign.center,
-                        style: TextStyle(
-                          color: fgColor,
-                          fontSize: 14,
-                          fontWeight: FontWeight.w700,
+              child: Padding(
+                padding: const EdgeInsetsDirectional.symmetric(
+                  horizontal: StudioTokens.spaceMd,
+                  vertical: StudioTokens.spaceSm,
+                ),
+                child: ExcludeSemantics(
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      Icon(icon, size: 16, color: fgColor),
+                      const SizedBox(width: StudioTokens.spaceXs),
+                      Flexible(
+                        child: Text(
+                          label,
+                          textAlign: TextAlign.center,
+                          style: TextStyle(
+                            color: fgColor,
+                            fontSize: 14,
+                            fontWeight: FontWeight.w700,
+                          ),
                         ),
                       ),
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
               ),
             ),

@@ -206,8 +206,19 @@ class EntitlementNotifier extends Notifier<EntitlementViewState> {
   }
 
   Future<void> _runPreloadRewardedAdIfEligible() async {
-    final latest = await _repo.readEntitlement();
-    if (_isDisposed || state.isLifetimePro || latest.isLifetimePro) return;
+    EntitlementRecord? latest;
+    try {
+      latest = await _repo.readEntitlement();
+    } on Object catch (error, stackTrace) {
+      debugPrint(
+        'Entitlement read failed before ad preload: $error\n$stackTrace',
+      );
+    }
+    if (_isDisposed ||
+        state.isLifetimePro ||
+        (latest?.isLifetimePro ?? false)) {
+      return;
+    }
 
     if (!_ads.isInitialized) {
       await _ads.initialize();

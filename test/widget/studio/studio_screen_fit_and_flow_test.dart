@@ -43,7 +43,7 @@ Future<_StudioTestEnv> _createStudioTestEnv(
   bool grantPro = false,
 }) async {
   final db = AppDatabase(NativeDatabase.memory());
-  const clock = Clock();
+  final clock = Clock.fixed(DateTime.utc(2026, 12, 17));
   final presetRepo = PresetRepository(db, clock);
   final entitlementRepo = EntitlementRepository(db, clock);
   if (grantPro) {
@@ -298,8 +298,6 @@ void main() {
         );
 
         await tester.pumpWidget(const SizedBox.shrink());
-        container.dispose();
-        await tester.pump(const Duration(milliseconds: 1));
       },
     );
 
@@ -341,9 +339,8 @@ void main() {
         expect(find.byType(StagePlayerScreen), findsOneWidget);
         expect(find.text('Slot 1/3'), findsOneWidget);
 
+        await container.read(crowdSyncProvider.notifier).stopSession();
         await tester.pumpWidget(const SizedBox.shrink());
-        container.dispose();
-        await tester.pump(const Duration(milliseconds: 1));
       },
     );
 
@@ -389,9 +386,8 @@ void main() {
         expect(find.text('Join BLE'), findsOneWidget);
         expect(find.text('Scan Host QR'), findsOneWidget);
 
+        await container.read(beatReactiveProvider.notifier).setEnabled(false);
         await tester.pumpWidget(const SizedBox.shrink());
-        container.dispose();
-        await tester.pump(const Duration(milliseconds: 1));
       },
     );
 
@@ -449,9 +445,8 @@ void main() {
         expect(container.read(crowdSyncProvider).isAdvertising, isTrue);
         expect(fakeDisplay.enterCallCount, 2);
 
+        await container.read(crowdSyncProvider.notifier).stopSession();
         await tester.pumpWidget(const SizedBox.shrink());
-        container.dispose();
-        await tester.pump(const Duration(milliseconds: 1));
       },
     );
   });

@@ -51,7 +51,18 @@ class _PresetsSheetState extends ConsumerState<PresetsSheet> {
   bool _isSaving = false;
 
   void _applyAndClose(BannerConfig config) {
-    ref.read(bannerSessionProvider.notifier).applyBannerConfig(config);
+    final isPro = ref.read(isProEntitledProvider);
+    final sanitized = isPro
+        ? config
+        : config.copyWith(
+            surfaceType: LedSurfaceType.rgbMatrix,
+            isBeatReactive: false,
+            cues: config.cues.length > 3 ? config.cues.sublist(0, 3) : null,
+            activeCueIndex: config.cues.length > 3
+                ? config.activeCueIndex.clamp(0, 2)
+                : null,
+          );
+    ref.read(bannerSessionProvider.notifier).applyBannerConfig(sanitized);
     Navigator.of(context).pop();
   }
 
@@ -367,7 +378,7 @@ class _TemplateTile extends StatelessWidget {
                       ),
                     ),
                     Icon(
-                      CupertinoIcons.chevron_forward,
+                      CupertinoIcons.forward,
                       size: 16,
                       color: theme.textSecondary,
                     ),
@@ -417,17 +428,23 @@ class _SavedTabView extends ConsumerWidget {
         const SizedBox(height: StudioTokens.spaceSm),
         Flexible(
           child: switch (savedAsync) {
-            AsyncLoading() => const Padding(
-                padding: EdgeInsetsDirectional.all(StudioTokens.spaceLg),
-                child: Center(child: CupertinoActivityIndicator()),
+            AsyncLoading() => const SingleChildScrollView(
+                child: Padding(
+                  padding: EdgeInsetsDirectional.all(StudioTokens.spaceLg),
+                  child: Center(child: CupertinoActivityIndicator()),
+                ),
               ),
-            AsyncError() => _SavedEmptyOrError(
-                icon: CupertinoIcons.exclamationmark_circle,
-                message: l10n.persistActionFailed,
+            AsyncError() => SingleChildScrollView(
+                child: _SavedEmptyOrError(
+                  icon: CupertinoIcons.exclamationmark_circle,
+                  message: l10n.persistActionFailed,
+                ),
               ),
-            AsyncData(:final value) when value.isEmpty => _SavedEmptyOrError(
-                icon: CupertinoIcons.bookmark,
-                message: l10n.noSavedBannersYet,
+            AsyncData(:final value) when value.isEmpty => SingleChildScrollView(
+                child: _SavedEmptyOrError(
+                  icon: CupertinoIcons.bookmark,
+                  message: l10n.noSavedBannersYet,
+                ),
               ),
             AsyncData(:final value) => ListView.separated(
                 shrinkWrap: true,

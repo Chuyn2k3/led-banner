@@ -84,8 +84,8 @@ class _StudioScreenState extends ConsumerState<StudioScreen> {
       ..listen<bool>(
         bannerSessionProvider.select((c) => c.isBeatReactive),
         (prev, next) {
-          if (prev != next && !next) {
-            unawaited(_beatNotifier.setEnabled(false));
+          if (prev != next) {
+            unawaited(_beatNotifier.setEnabled(next));
           }
         },
       );

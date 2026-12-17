@@ -12,3 +12,8 @@ Future<AppDatabase> openAppDatabase() async {
   final executor = NativeDatabase.createInBackground(dbFile);
   return AppDatabase(executor, enableWal: true);
 }
+
+/// Opens an in-memory [AppDatabase] fallback if persistent storage fails.
+AppDatabase openInMemoryFallbackDatabase() {
+  return AppDatabase(NativeDatabase.memory());
+}
