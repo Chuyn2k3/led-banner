@@ -379,6 +379,114 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Magenta'**
   String get colorMagenta;
+
+  /// No description provided for @beatFallbackNotice.
+  ///
+  /// In en, this message translates to:
+  /// **'Mic unavailable — Tap-Tempo active'**
+  String get beatFallbackNotice;
+
+  /// No description provided for @bpmReadout.
+  ///
+  /// In en, this message translates to:
+  /// **'{bpm} BPM'**
+  String bpmReadout(int bpm);
+
+  /// No description provided for @tapTempoAction.
+  ///
+  /// In en, this message translates to:
+  /// **'Tap'**
+  String get tapTempoAction;
+
+  /// No description provided for @syncHostMode.
+  ///
+  /// In en, this message translates to:
+  /// **'Host'**
+  String get syncHostMode;
+
+  /// No description provided for @syncJoinMode.
+  ///
+  /// In en, this message translates to:
+  /// **'Join'**
+  String get syncJoinMode;
+
+  /// No description provided for @syncRoomCodeLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Room {code}'**
+  String syncRoomCodeLabel(String code);
+
+  /// No description provided for @syncRoomCodeHint.
+  ///
+  /// In en, this message translates to:
+  /// **'4-character room code'**
+  String get syncRoomCodeHint;
+
+  /// No description provided for @syncSlotCountLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'{count} phones'**
+  String syncSlotCountLabel(int count);
+
+  /// No description provided for @syncSlotBadge.
+  ///
+  /// In en, this message translates to:
+  /// **'Slot {current}/{total}'**
+  String syncSlotBadge(int current, int total);
+
+  /// No description provided for @syncTransportBle.
+  ///
+  /// In en, this message translates to:
+  /// **'BLE Ready'**
+  String get syncTransportBle;
+
+  /// No description provided for @syncTransportQr.
+  ///
+  /// In en, this message translates to:
+  /// **'Optical QR'**
+  String get syncTransportQr;
+
+  /// No description provided for @syncStartHostAction.
+  ///
+  /// In en, this message translates to:
+  /// **'Start Sync'**
+  String get syncStartHostAction;
+
+  /// No description provided for @syncJoinBleAction.
+  ///
+  /// In en, this message translates to:
+  /// **'Join BLE'**
+  String get syncJoinBleAction;
+
+  /// No description provided for @syncScanQrAction.
+  ///
+  /// In en, this message translates to:
+  /// **'Scan Host QR'**
+  String get syncScanQrAction;
+
+  /// No description provided for @syncStartDisplayAction.
+  ///
+  /// In en, this message translates to:
+  /// **'Start Synced Display'**
+  String get syncStartDisplayAction;
+
+  /// No description provided for @syncLeaveAction.
+  ///
+  /// In en, this message translates to:
+  /// **'Leave Sync'**
+  String get syncLeaveAction;
+
+  /// No description provided for @syncQrCalibrating.
+  ///
+  /// In en, this message translates to:
+  /// **'Calibrating QR {frames}/3'**
+  String syncQrCalibrating(int frames);
+
+  /// No description provided for @syncQrReady.
+  ///
+  /// In en, this message translates to:
+  /// **'Synced and ready'**
+  String get syncQrReady;
 }
 
 class _AppLocalizationsDelegate

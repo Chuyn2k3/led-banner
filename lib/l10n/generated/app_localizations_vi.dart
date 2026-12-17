@@ -153,4 +153,68 @@ class AppLocalizationsVi extends AppLocalizations {
 
   @override
   String get colorMagenta => 'Hồng tím';
+
+  @override
+  String get beatFallbackNotice => 'Chưa có quyền Mic — Dùng chạm nhịp';
+
+  @override
+  String bpmReadout(int bpm) {
+    return '$bpm BPM';
+  }
+
+  @override
+  String get tapTempoAction => 'Chạm nhịp';
+
+  @override
+  String get syncHostMode => 'Máy chủ';
+
+  @override
+  String get syncJoinMode => 'Tham gia';
+
+  @override
+  String syncRoomCodeLabel(String code) {
+    return 'Phòng $code';
+  }
+
+  @override
+  String get syncRoomCodeHint => 'Mã phòng 4 ký tự';
+
+  @override
+  String syncSlotCountLabel(int count) {
+    return '$count máy';
+  }
+
+  @override
+  String syncSlotBadge(int current, int total) {
+    return 'Vị trí $current/$total';
+  }
+
+  @override
+  String get syncTransportBle => 'BLE Sẵn sàng';
+
+  @override
+  String get syncTransportQr => 'QR Quang học';
+
+  @override
+  String get syncStartHostAction => 'Tạo phiên ghép';
+
+  @override
+  String get syncJoinBleAction => 'Vào qua BLE';
+
+  @override
+  String get syncScanQrAction => 'Quét QR máy chủ';
+
+  @override
+  String get syncStartDisplayAction => 'Trình chiếu đồng bộ';
+
+  @override
+  String get syncLeaveAction => 'Ngắt ghép';
+
+  @override
+  String syncQrCalibrating(int frames) {
+    return 'Đang khớp QR $frames/3';
+  }
+
+  @override
+  String get syncQrReady => 'Đã khớp đồng bộ';
 }

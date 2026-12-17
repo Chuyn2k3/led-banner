@@ -153,4 +153,68 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get colorMagenta => 'Magenta';
+
+  @override
+  String get beatFallbackNotice => 'Mic unavailable — Tap-Tempo active';
+
+  @override
+  String bpmReadout(int bpm) {
+    return '$bpm BPM';
+  }
+
+  @override
+  String get tapTempoAction => 'Tap';
+
+  @override
+  String get syncHostMode => 'Host';
+
+  @override
+  String get syncJoinMode => 'Join';
+
+  @override
+  String syncRoomCodeLabel(String code) {
+    return 'Room $code';
+  }
+
+  @override
+  String get syncRoomCodeHint => '4-character room code';
+
+  @override
+  String syncSlotCountLabel(int count) {
+    return '$count phones';
+  }
+
+  @override
+  String syncSlotBadge(int current, int total) {
+    return 'Slot $current/$total';
+  }
+
+  @override
+  String get syncTransportBle => 'BLE Ready';
+
+  @override
+  String get syncTransportQr => 'Optical QR';
+
+  @override
+  String get syncStartHostAction => 'Start Sync';
+
+  @override
+  String get syncJoinBleAction => 'Join BLE';
+
+  @override
+  String get syncScanQrAction => 'Scan Host QR';
+
+  @override
+  String get syncStartDisplayAction => 'Start Synced Display';
+
+  @override
+  String get syncLeaveAction => 'Leave Sync';
+
+  @override
+  String syncQrCalibrating(int frames) {
+    return 'Calibrating QR $frames/3';
+  }
+
+  @override
+  String get syncQrReady => 'Synced and ready';
 }

@@ -62,5 +62,49 @@
   "colorCyan": "Cyan",
   "colorAmber": "Amber",
   "colorRed": "Red",
-  "colorMagenta": "Magenta"
+  "colorMagenta": "Magenta",
+  "beatFallbackNotice": "Mic unavailable — Tap-Tempo active",
+  "bpmReadout": "{bpm} BPM",
+  "@bpmReadout": {
+    "placeholders": {
+      "bpm": { "type": "int" }
+    }
+  },
+  "tapTempoAction": "Tap",
+  "syncHostMode": "Host",
+  "syncJoinMode": "Join",
+  "syncRoomCodeLabel": "Room {code}",
+  "@syncRoomCodeLabel": {
+    "placeholders": {
+      "code": { "type": "String" }
+    }
+  },
+  "syncRoomCodeHint": "4-character room code",
+  "syncSlotCountLabel": "{count} phones",
+  "@syncSlotCountLabel": {
+    "placeholders": {
+      "count": { "type": "int" }
+    }
+  },
+  "syncSlotBadge": "Slot {current}/{total}",
+  "@syncSlotBadge": {
+    "placeholders": {
+      "current": { "type": "int" },
+      "total": { "type": "int" }
+    }
+  },
+  "syncTransportBle": "BLE Ready",
+  "syncTransportQr": "Optical QR",
+  "syncStartHostAction": "Start Sync",
+  "syncJoinBleAction": "Join BLE",
+  "syncScanQrAction": "Scan Host QR",
+  "syncStartDisplayAction": "Start Synced Display",
+  "syncLeaveAction": "Leave Sync",
+  "syncQrCalibrating": "Calibrating QR {frames}/3",
+  "@syncQrCalibrating": {
+    "placeholders": {
+      "frames": { "type": "int" }
+    }
+  },
+  "syncQrReady": "Synced and ready"
 }
