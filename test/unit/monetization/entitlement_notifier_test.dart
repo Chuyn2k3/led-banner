@@ -433,6 +433,125 @@ void main() {
     );
 
     test(
+      'concurrent purchaseLifetimePro while isBusy only invokes IapGateway once',
+      () async {
+        final gate = Completer<void>();
+        iapGateway
+          ..purchaseOutcome = const Ok(true)
+          ..gate = gate;
+
+        final notifier = container.read(entitlementProvider.notifier);
+        final first = notifier.purchaseLifetimePro();
+        expect(container.read(entitlementProvider).isBusy, isTrue);
+
+        // Concurrent double-tap while busy returns Err(IapCancelled) without calling IAP
+        final second = await notifier.purchaseLifetimePro();
+        expect(second, const Err<void, IapFailure>(IapCancelled()));
+        expect(iapGateway.purchaseCallCount, 1);
+
+        // Concurrent restore/rewarded calls while busy also short-circuit
+        expect(
+          await notifier.restorePurchases(),
+          const Ok<bool, IapFailure>(false),
+        );
+        expect(iapGateway.restoreCallCount, 0);
+        expect(
+          await notifier.watchRewardedAdFor24h(),
+          const RewardedNoFill(),
+        );
+        expect(adGateway.showCallCount, 0);
+
+        gate.complete();
+        expect(await first, const Ok<void, IapFailure>(null));
+        expect(iapGateway.purchaseCallCount, 1);
+      },
+    );
+
+    test(
+      'concurrent initializeAndRestore and preloadRewardedAdIfEligible coalesce AdGateway calls',
+      () async {
+        final iapGate = Completer<void>();
+        iapGateway
+          ..restoreOutcome = const Ok(false)
+          ..gate = iapGate;
+
+        final notifier = container.read(entitlementProvider.notifier);
+        final init1 = notifier.initializeAndRestore();
+        final init2 = notifier.initializeAndRestore();
+
+        iapGate.complete();
+        await Future.wait([init1, init2]);
+
+        expect(iapGateway.restoreCallCount, 1);
+        expect(adGateway.initializeCallCount, 1);
+        expect(adGateway.preloadCallCount, 1);
+
+        // Also test direct concurrent preloadRewardedAdIfEligible calls
+        final adGate = Completer<void>();
+        adGateway.gate = adGate;
+        final preload1 = notifier.preloadRewardedAdIfEligible();
+        final preload2 = notifier.preloadRewardedAdIfEligible();
+
+        adGate.complete();
+        await Future.wait([preload1, preload2]);
+
+        expect(adGateway.initializeCallCount, 1);
+        expect(adGateway.preloadCallCount, 2);
+      },
+    );
+
+    test(
+      'watchRewardedAdFor24h when isLifetimePro == true never calls FakeAdGateway.showRewardedAd',
+      () async {
+        final notifier = container.read(entitlementProvider.notifier);
+        await repo.setLifetimePro(true);
+        await pumpEventQueue();
+
+        expect(container.read(entitlementProvider).isLifetimePro, isTrue);
+
+        final outcome = await notifier.watchRewardedAdFor24h();
+        expect(outcome, const RewardedNoFill());
+        expect(adGateway.showCallCount, 0);
+        expect(container.read(entitlementProvider).isRewardedAdLoaded, isFalse);
+      },
+    );
+
+    test(
+      'initializeAndRestore uses monotonic merge and does not revert concurrent rewarded Pro grant',
+      () async {
+        final iapGate = Completer<void>();
+        iapGateway
+          ..restoreOutcome = const Ok(false)
+          ..gate = iapGate;
+        adGateway.showOutcome = const RewardedGranted();
+
+        final notifier = container.read(entitlementProvider.notifier);
+        final initFuture = notifier.initializeAndRestore(preloadAd: false);
+
+        // Let initializeAndRestore advance past readEntitlement() and block on restorePurchases()
+        await Future<void>.delayed(Duration.zero);
+
+        final grantedOutcome = await notifier.watchRewardedAdFor24h();
+        expect(grantedOutcome, const RewardedGranted());
+        final expectedExpiryMs =
+            nowUtc.add(const Duration(hours: 24)).millisecondsSinceEpoch;
+        expect(
+          container.read(entitlementProvider).rewardedExpiresAtUtcMs,
+          expectedExpiryMs,
+        );
+
+        iapGate.complete();
+        await initFuture;
+
+        expect(
+          container.read(entitlementProvider).rewardedExpiresAtUtcMs,
+          expectedExpiryMs,
+        );
+        expect(container.read(isProEntitledProvider), isTrue);
+      },
+    );
+
+    test(
       'guards _isDisposed across pending async awaits',
       () async {
         final gate = Completer<void>();

@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:clock/clock.dart';
 import 'package:flutter/foundation.dart';
@@ -82,11 +83,15 @@ class EntitlementNotifier extends Notifier<EntitlementViewState> {
   late Clock _clock;
 
   StreamSubscription<EntitlementRecord>? _entitlementSub;
+  Future<void>? _pendingInit;
+  Future<void>? _pendingAdPreload;
   bool _isDisposed = false;
 
   @override
   EntitlementViewState build() {
     _isDisposed = false;
+    _pendingInit = null;
+    _pendingAdPreload = null;
     _repo = ref.read(entitlementRepositoryProvider);
     _iap = ref.read(iapGatewayProvider);
     _ads = ref.read(adGatewayProvider);
@@ -104,6 +109,8 @@ class EntitlementNotifier extends Notifier<EntitlementViewState> {
 
     ref.onDispose(() {
       _isDisposed = true;
+      _pendingInit = null;
+      _pendingAdPreload = null;
       unawaited(_entitlementSub?.cancel());
       _entitlementSub = null;
     });
@@ -114,13 +121,36 @@ class EntitlementNotifier extends Notifier<EntitlementViewState> {
   Future<void> initializeAndRestore({bool preloadAd = true}) async {
     if (_isDisposed) return;
 
+    final inFlight = _pendingInit;
+    if (inFlight != null) {
+      await inFlight;
+      return;
+    }
+
+    final future = _runInitializeAndRestore(preloadAd: preloadAd);
+    _pendingInit = future;
+    try {
+      await future;
+    } finally {
+      if (identical(_pendingInit, future)) {
+        _pendingInit = null;
+      }
+    }
+  }
+
+  Future<void> _runInitializeAndRestore({required bool preloadAd}) async {
     final cached = await _repo.readEntitlement();
     if (_isDisposed) return;
 
+    final mergedLifetime = state.isLifetimePro || cached.isLifetimePro;
+    final mergedExpiresAt = math.max(
+      state.rewardedExpiresAtUtcMs,
+      cached.rewardedExpiresAtUtcMs,
+    );
     state = state.copyWith(
-      isLifetimePro: cached.isLifetimePro,
-      rewardedExpiresAtUtcMs: cached.rewardedExpiresAtUtcMs,
-      isRewardedAdLoaded: !cached.isLifetimePro && state.isRewardedAdLoaded,
+      isLifetimePro: mergedLifetime,
+      rewardedExpiresAtUtcMs: mergedExpiresAt,
+      isRewardedAdLoaded: !mergedLifetime && state.isRewardedAdLoaded,
     );
 
     final restored = await _iap.restorePurchases();
@@ -131,15 +161,20 @@ class EntitlementNotifier extends Notifier<EntitlementViewState> {
       final persisted = await _repo.setLifetimePro(true);
       if (_isDisposed) return;
       if (persisted case Ok(:final value)) {
+        final nextLifetime = state.isLifetimePro || value.isLifetimePro;
         state = state.copyWith(
-          isLifetimePro: value.isLifetimePro,
-          rewardedExpiresAtUtcMs: value.rewardedExpiresAtUtcMs,
-          isRewardedAdLoaded: false,
+          isLifetimePro: nextLifetime,
+          rewardedExpiresAtUtcMs: math.max(
+            state.rewardedExpiresAtUtcMs,
+            value.rewardedExpiresAtUtcMs,
+          ),
+          isRewardedAdLoaded: !nextLifetime && state.isRewardedAdLoaded,
         );
       }
     }
 
-    final hasLifetime = cached.isLifetimePro || restoredPro;
+    final hasLifetime =
+        state.isLifetimePro || cached.isLifetimePro || restoredPro;
     if (hasLifetime) {
       // Zero-ad Pro contract: never initialize or preload Ad SDK for Pro users.
       return;
@@ -153,6 +188,24 @@ class EntitlementNotifier extends Notifier<EntitlementViewState> {
   Future<void> preloadRewardedAdIfEligible() async {
     if (_isDisposed || state.isLifetimePro) return;
 
+    final inFlight = _pendingAdPreload;
+    if (inFlight != null) {
+      await inFlight;
+      return;
+    }
+
+    final future = _runPreloadRewardedAdIfEligible();
+    _pendingAdPreload = future;
+    try {
+      await future;
+    } finally {
+      if (identical(_pendingAdPreload, future)) {
+        _pendingAdPreload = null;
+      }
+    }
+  }
+
+  Future<void> _runPreloadRewardedAdIfEligible() async {
     final latest = await _repo.readEntitlement();
     if (_isDisposed || state.isLifetimePro || latest.isLifetimePro) return;
 
@@ -163,12 +216,17 @@ class EntitlementNotifier extends Notifier<EntitlementViewState> {
 
     final loaded = await _ads.preloadRewardedAd();
     if (_isDisposed || state.isLifetimePro) return;
-    state = state.copyWith(isRewardedAdLoaded: loaded);
+    state = state.copyWith(
+      isRewardedAdLoaded: !state.isLifetimePro && loaded,
+    );
   }
 
   Future<Result<void, IapFailure>> purchaseLifetimePro() async {
     if (_isDisposed) {
       return const Err(IapUnavailable());
+    }
+    if (state.isBusy) {
+      return const Err(IapCancelled());
     }
 
     state = state.copyWith(isBusy: true, clearFailure: true);
@@ -196,6 +254,9 @@ class EntitlementNotifier extends Notifier<EntitlementViewState> {
   Future<Result<bool, IapFailure>> restorePurchases() async {
     if (_isDisposed) {
       return const Err(IapUnavailable());
+    }
+    if (state.isBusy) {
+      return Ok(state.isLifetimePro);
     }
 
     state = state.copyWith(isBusy: true, clearFailure: true);
@@ -238,7 +299,7 @@ class EntitlementNotifier extends Notifier<EntitlementViewState> {
   }
 
   Future<RewardedAdOutcome> watchRewardedAdFor24h() async {
-    if (_isDisposed) {
+    if (_isDisposed || state.isLifetimePro || state.isBusy) {
       return const RewardedNoFill();
     }
 
@@ -261,16 +322,21 @@ class EntitlementNotifier extends Notifier<EntitlementViewState> {
         }
         switch (persisted) {
           case Ok(:final value):
+            final nextLifetime = state.isLifetimePro || value.isLifetimePro;
             state = state.copyWith(
-              isLifetimePro: value.isLifetimePro,
-              rewardedExpiresAtUtcMs: value.rewardedExpiresAtUtcMs,
-              isRewardedAdLoaded: _ads.isRewardedAdLoaded,
+              isLifetimePro: nextLifetime,
+              rewardedExpiresAtUtcMs: math.max(
+                state.rewardedExpiresAtUtcMs,
+                value.rewardedExpiresAtUtcMs,
+              ),
+              isRewardedAdLoaded: !nextLifetime && _ads.isRewardedAdLoaded,
               isBusy: false,
               clearFailure: true,
             );
           case Err(:final failure):
             state = state.copyWith(
-              isRewardedAdLoaded: _ads.isRewardedAdLoaded,
+              isRewardedAdLoaded:
+                  !state.isLifetimePro && _ads.isRewardedAdLoaded,
               isBusy: false,
               failure: failure,
             );
@@ -278,7 +344,7 @@ class EntitlementNotifier extends Notifier<EntitlementViewState> {
       case RewardedDismissed():
       case RewardedNoFill():
         state = state.copyWith(
-          isRewardedAdLoaded: _ads.isRewardedAdLoaded,
+          isRewardedAdLoaded: !state.isLifetimePro && _ads.isRewardedAdLoaded,
           isBusy: false,
         );
     }
