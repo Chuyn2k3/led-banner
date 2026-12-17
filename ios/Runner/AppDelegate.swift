@@ -1,5 +1,6 @@
 import AVFoundation
 import CoreBluetooth
+import CoreMotion
 import CoreVideo
 import Flutter
 import StoreKit
@@ -14,6 +15,7 @@ import UIKit
   private var videoExportHandler: VideoExportHandler?
   private var iapHandler: IapHandler?
   private var adsHandler: AdsHandler?
+  private var hardwareInputHandler: HardwareInputHandler?
 
   override func application(
     _ application: UIApplication,
@@ -34,6 +36,7 @@ import UIKit
     bleSyncHandler?.cleanup()
     qrScannerHandler?.cleanup()
     videoExportHandler?.cleanup()
+    hardwareInputHandler?.cleanup()
     super.applicationWillTerminate(application)
   }
 
@@ -45,6 +48,7 @@ import UIKit
     let export = VideoExportHandler(messenger: messenger)
     let iap = IapHandler(messenger: messenger)
     let ads = AdsHandler(messenger: messenger)
+    let hardwareInput = HardwareInputHandler(messenger: messenger)
 
     displayHardwareHandler = display
     audioPcmHandler = audio
@@ -53,6 +57,7 @@ import UIKit
     videoExportHandler = export
     iapHandler = iap
     adsHandler = ads
+    hardwareInputHandler = hardwareInput
   }
 }
 
@@ -2674,6 +2679,112 @@ private final class AdsHandler {
 
     default:
       result(FlutterMethodNotImplemented)
+    }
+  }
+}
+
+// MARK: - 7. Hardware Input Handler
+
+private final class HardwareInputHandler: NSObject, FlutterStreamHandler {
+  private let eventChannel: FlutterEventChannel
+  private let motionManager = CMMotionManager()
+
+  private var eventSink: FlutterEventSink?
+  private var isListening = false
+  private var isObservingVolume = false
+  private var lastVolume: Float = 0.0
+  private var lastShakeTimeMs: Int64 = 0
+
+  init(messenger: FlutterBinaryMessenger) {
+    eventChannel = FlutterEventChannel(
+      name: "com.ledstudio.app/hardware_input_stream",
+      binaryMessenger: messenger
+    )
+    super.init()
+    eventChannel.setStreamHandler(self)
+  }
+
+  deinit {
+    cleanup()
+  }
+
+  func cleanup() {
+    isListening = false
+    eventSink = nil
+    motionManager.stopDeviceMotionUpdates()
+    if isObservingVolume {
+      AVAudioSession.sharedInstance().removeObserver(self, forKeyPath: "outputVolume")
+      isObservingVolume = false
+    }
+  }
+
+  func onListen(withArguments arguments: Any?, eventSink events: @escaping FlutterEventSink) -> FlutterError? {
+    eventSink = events
+    isListening = true
+
+    if motionManager.isDeviceMotionAvailable {
+      motionManager.deviceMotionUpdateInterval = 1.0 / 30.0
+      motionManager.startDeviceMotionUpdates(to: .main) { [weak self] motion, _ in
+        guard let self, self.isListening, let motion else { return }
+        let acc = motion.userAcceleration
+        let magnitude = sqrt(acc.x * acc.x + acc.y * acc.y + acc.z * acc.z) * 9.80665
+        guard magnitude.isFinite, magnitude >= 14.0 else { return }
+
+        let nowMs = Int64(ProcessInfo.processInfo.systemUptime * 1000.0)
+        guard (nowMs - self.lastShakeTimeMs) >= 800 else { return }
+        self.lastShakeTimeMs = nowMs
+
+        DispatchQueue.main.async { [weak self] in
+          guard let self, self.isListening else { return }
+          self.eventSink?("wrist_shake")
+        }
+      }
+    }
+
+    let session = AVAudioSession.sharedInstance()
+    if !isObservingVolume {
+      if session.category != .playAndRecord && session.category != .record {
+        try? session.setCategory(.ambient, options: [.mixWithOthers])
+      }
+      try? session.setActive(true)
+      lastVolume = session.outputVolume
+      session.addObserver(self, forKeyPath: "outputVolume", options: [.new], context: nil)
+      isObservingVolume = true
+    }
+
+    return nil
+  }
+
+  func onCancel(withArguments arguments: Any?) -> FlutterError? {
+    cleanup()
+    return nil
+  }
+
+  override func observeValue(
+    forKeyPath keyPath: String?,
+    of object: Any?,
+    change: [NSKeyValueChangeKey: Any]?,
+    context: UnsafeMutableRawPointer?
+  ) {
+    guard keyPath == "outputVolume" else {
+      super.observeValue(forKeyPath: keyPath, of: object, change: change, context: context)
+      return
+    }
+
+    let newVol = (change?[.newKey] as? NSNumber)?.floatValue
+      ?? AVAudioSession.sharedInstance().outputVolume
+
+    DispatchQueue.main.async { [weak self] in
+      guard let self, self.isListening else { return }
+      let delta = newVol - self.lastVolume
+      if abs(delta) > 0.001 {
+        if newVol < self.lastVolume {
+          self.eventSink?("volume_down")
+        } else if newVol > self.lastVolume {
+          self.eventSink?("volume_up")
+        }
+        self.lastVolume = newVol
+      }
     }
   }
 }

@@ -1,5 +1,6 @@
 package com.ledstudio.app.led_banner_studio
 
+import android.view.KeyEvent
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 
@@ -11,6 +12,7 @@ class MainActivity : FlutterActivity() {
     private var videoExportHandler: VideoExportHandler? = null
     private var iapHandler: IapHandler? = null
     private var adsHandler: AdsHandler? = null
+    private var hardwareInputHandler: HardwareInputHandler? = null
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
@@ -24,6 +26,14 @@ class MainActivity : FlutterActivity() {
         videoExportHandler = VideoExportHandler(this, messenger)
         iapHandler = IapHandler(messenger)
         adsHandler = AdsHandler(messenger)
+        hardwareInputHandler = HardwareInputHandler(this, messenger)
+    }
+
+    override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
+        if (hardwareInputHandler?.handleKeyDown(keyCode) == true) {
+            return true
+        }
+        return super.onKeyDown(keyCode, event)
     }
 
     override fun onRequestPermissionsResult(
@@ -69,5 +79,8 @@ class MainActivity : FlutterActivity() {
 
         adsHandler?.dispose()
         adsHandler = null
+
+        hardwareInputHandler?.dispose()
+        hardwareInputHandler = null
     }
 }

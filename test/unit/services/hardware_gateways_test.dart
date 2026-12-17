@@ -170,6 +170,9 @@ void main() {
   });
 
   group('SystemHardwareInputGateway', () {
+    const inputChannelName = 'com.ledstudio.app/hardware_input_stream';
+    const inputEventChannel = MethodChannel(inputChannelName);
+
     test(
       'maps volume keys to cue events and stops emitting after idempotent dispose',
       () async {
@@ -245,6 +248,134 @@ void main() {
 
         expect(afterDisposeHandled, isFalse);
         expect(received, hasLength(2));
+      },
+    );
+
+    test(
+      'maps native EventChannel cues, ignores unknown payloads, and cancels cleanly on dispose',
+      () async {
+        final messenger =
+            TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+        final channelCalls = <String>[];
+
+        messenger.setMockMethodCallHandler(inputEventChannel, (call) async {
+          channelCalls.add(call.method);
+          return null;
+        });
+        addTearDown(() {
+          messenger.setMockMethodCallHandler(inputEventChannel, null);
+          HardwareKeyboard.instance.clearState();
+        });
+
+        final gateway = SystemHardwareInputGateway();
+        addTearDown(gateway.dispose);
+
+        final received = <PhysicalCueEvent>[];
+        final errors = <Object>[];
+        final sub = gateway.events.listen(
+          received.add,
+          onError: errors.add,
+        );
+        addTearDown(sub.cancel);
+
+        await Future<void>.delayed(Duration.zero);
+        expect(channelCalls, ['listen']);
+
+        Future<void> emitNative(Object? payload) async {
+          await messenger.handlePlatformMessage(
+            inputChannelName,
+            const StandardMethodCodec().encodeSuccessEnvelope(payload),
+            (_) {},
+          );
+          await Future<void>.delayed(Duration.zero);
+        }
+
+        await emitNative('volume_down');
+        await emitNative('volume_up');
+        await emitNative('wrist_shake');
+        await emitNative('unknown_event');
+        await emitNative('');
+        await emitNative(42);
+        await emitNative(null);
+
+        expect(errors, isEmpty);
+        expect(received, hasLength(3));
+        expect(received[0], isA<VolumeNextCue>());
+        expect(received[1], isA<VolumePreviousCue>());
+        expect(received[2], isA<WristShakeNextCue>());
+
+        // Dispose cancels native subscription and ignores subsequent messages.
+        gateway.dispose();
+        await Future<void>.delayed(Duration.zero);
+        expect(channelCalls, ['listen', 'cancel']);
+
+        await emitNative('wrist_shake');
+        expect(received, hasLength(3));
+      },
+    );
+
+    test(
+      'handles MissingPluginException and PlatformException on native EventChannel gracefully',
+      () async {
+        final messenger =
+            TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+              ..setMockMethodCallHandler(
+                inputEventChannel,
+                (call) => throw MissingPluginException('missing'),
+              );
+        addTearDown(() {
+          messenger.setMockMethodCallHandler(inputEventChannel, null);
+          HardwareKeyboard.instance.clearState();
+        });
+
+        final gateway = SystemHardwareInputGateway();
+        addTearDown(gateway.dispose);
+
+        final received = <PhysicalCueEvent>[];
+        final errors = <Object>[];
+        final sub1 = gateway.events.listen(
+          received.add,
+          onError: errors.add,
+        );
+        await Future<void>.delayed(Duration.zero);
+        expect(errors, isEmpty);
+        await sub1.cancel();
+        await Future<void>.delayed(Duration.zero);
+
+        // Also test PlatformException on listen and re-subscribe cycle.
+        messenger.setMockMethodCallHandler(
+          inputEventChannel,
+          (call) => throw PlatformException(code: 'sensor_unavailable'),
+        );
+        final sub2 = gateway.events.listen(
+          received.add,
+          onError: errors.add,
+        );
+        await Future<void>.delayed(Duration.zero);
+        expect(errors, isEmpty);
+
+        // HardwareKeyboard fallback still delivers events even when native channel errors.
+        HardwareKeyboard.instance
+          ..handleKeyEvent(
+            const KeyDownEvent(
+              physicalKey: PhysicalKeyboardKey.audioVolumeDown,
+              logicalKey: LogicalKeyboardKey.audioVolumeDown,
+              timeStamp: Duration(milliseconds: 15),
+            ),
+          )
+          ..handleKeyEvent(
+            const KeyUpEvent(
+              physicalKey: PhysicalKeyboardKey.audioVolumeDown,
+              logicalKey: LogicalKeyboardKey.audioVolumeDown,
+              timeStamp: Duration(milliseconds: 25),
+            ),
+          );
+        await Future<void>.delayed(Duration.zero);
+
+        expect(received, hasLength(1));
+        expect(received.single, isA<VolumeNextCue>());
+
+        await sub2.cancel();
       },
     );
   });

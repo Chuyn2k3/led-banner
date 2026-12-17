@@ -62,18 +62,56 @@ abstract interface class HardwareInputGateway {
 
 final class SystemHardwareInputGateway implements HardwareInputGateway {
   SystemHardwareInputGateway() {
+    _controller = StreamController<PhysicalCueEvent>.broadcast(
+      onListen: _startNativeStream,
+      onCancel: _stopNativeStream,
+    );
     HardwareKeyboard.instance.addHandler(_onKeyEvent);
   }
 
-  final StreamController<PhysicalCueEvent> _controller =
-      StreamController<PhysicalCueEvent>.broadcast();
+  static const EventChannel _inputChannel = EventChannel(
+    'com.ledstudio.app/hardware_input_stream',
+  );
+
+  late final StreamController<PhysicalCueEvent> _controller;
+  StreamSubscription<Object?>? _nativeSub;
   bool _isDisposed = false;
 
   @override
   Stream<PhysicalCueEvent> get events => _controller.stream;
 
+  void _startNativeStream() {
+    if (_isDisposed) return;
+    unawaited(_nativeSub?.cancel());
+    _nativeSub = _inputChannel.receiveBroadcastStream().listen(
+      (Object? event) {
+        if (_isDisposed || _controller.isClosed) return;
+        switch (event) {
+          case 'volume_down':
+            _controller.add(const VolumeNextCue());
+          case 'volume_up':
+            _controller.add(const VolumePreviousCue());
+          case 'wrist_shake':
+            _controller.add(const WristShakeNextCue());
+        }
+      },
+      onError: (Object error) {
+        if (error is MissingPluginException || error is PlatformException) {
+          return;
+        }
+      },
+    );
+  }
+
+  void _stopNativeStream() {
+    unawaited(_nativeSub?.cancel());
+    _nativeSub = null;
+  }
+
   bool _onKeyEvent(KeyEvent event) {
-    if (_isDisposed || event is! KeyDownEvent) return false;
+    if (_isDisposed || _controller.isClosed || event is! KeyDownEvent) {
+      return false;
+    }
     if (event.logicalKey == LogicalKeyboardKey.audioVolumeDown) {
       _controller.add(const VolumeNextCue());
       return true;
@@ -95,7 +133,10 @@ final class SystemHardwareInputGateway implements HardwareInputGateway {
     if (_isDisposed) return;
     _isDisposed = true;
     HardwareKeyboard.instance.removeHandler(_onKeyEvent);
-    unawaited(_controller.close());
+    _stopNativeStream();
+    if (!_controller.isClosed) {
+      unawaited(_controller.close());
+    }
   }
 }
 
