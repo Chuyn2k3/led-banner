@@ -64,9 +64,10 @@ class AppDatabase extends _$AppDatabase {
   MigrationStrategy get migration => MigrationStrategy(
         beforeOpen: (details) async {
           await customStatement('PRAGMA foreign_keys = ON');
+          await customStatement('PRAGMA busy_timeout = 5000');
           if (enableWal) {
             await customStatement('PRAGMA journal_mode = WAL');
-            await customStatement('PRAGMA synchronous = NORMAL');
+            await customStatement('PRAGMA synchronous = FULL');
           }
         },
       );
@@ -90,15 +91,23 @@ class BannerDao extends DatabaseAccessor<AppDatabase> with _$BannerDaoMixin {
     required String title,
     required String payloadJson,
     required int updatedAtUtcMs,
-    int isPinned = 0,
+    int? isPinned,
   }) {
-    return into(savedBannersTable).insertOnConflictUpdate(
+    return into(savedBannersTable).insert(
       SavedBannersTableCompanion.insert(
         id: id,
         title: title,
         payloadJson: payloadJson,
-        isPinned: Value(isPinned),
+        isPinned: Value(isPinned ?? 0),
         updatedAtUtcMs: updatedAtUtcMs,
+      ),
+      onConflict: DoUpdate(
+        (old) => SavedBannersTableCompanion(
+          title: Value(title),
+          payloadJson: Value(payloadJson),
+          updatedAtUtcMs: Value(updatedAtUtcMs),
+          isPinned: isPinned == null ? const Value.absent() : Value(isPinned),
+        ),
       ),
     );
   }

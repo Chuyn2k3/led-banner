@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:drift/drift.dart' hide isNotNull, isNull;
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -14,9 +16,38 @@ void main() {
     await db.close();
   });
 
-  test('enables PRAGMA foreign_keys on open', () async {
-    final rows = await db.customSelect('PRAGMA foreign_keys').get();
-    expect(rows.single.read<int>('foreign_keys'), 1);
+  test('enables PRAGMA foreign_keys and busy_timeout on open', () async {
+    final fkRows = await db.customSelect('PRAGMA foreign_keys').get();
+    expect(fkRows.single.read<int>('foreign_keys'), 1);
+
+    final busyRows = await db.customSelect('PRAGMA busy_timeout').get();
+    expect(busyRows.single.read<int>('timeout'), 5000);
+  });
+
+  test('enables WAL, synchronous FULL, and busy_timeout 5000 on file DB',
+      () async {
+    await db.close();
+    final tempDir = await Directory.systemTemp.createTemp('led_banner_db_');
+    final dbFile = File('${tempDir.path}/test.sqlite');
+    final fileDb = AppDatabase(NativeDatabase(dbFile), enableWal: true);
+    addTearDown(() async {
+      await fileDb.close();
+      if (tempDir.existsSync()) {
+        await tempDir.delete(recursive: true);
+      }
+    });
+
+    final journalRows = await fileDb.customSelect('PRAGMA journal_mode').get();
+    expect(journalRows.single.read<String>('journal_mode'), 'wal');
+
+    final syncRows = await fileDb.customSelect('PRAGMA synchronous').get();
+    expect(syncRows.single.read<int>('synchronous'), 2);
+
+    final busyRows = await fileDb.customSelect('PRAGMA busy_timeout').get();
+    expect(busyRows.single.read<int>('timeout'), 5000);
+
+    final fkRows = await fileDb.customSelect('PRAGMA foreign_keys').get();
+    expect(fkRows.single.read<int>('foreign_keys'), 1);
   });
 
   test('SavedBannersTable is STRICT and enforces isPinned IN (0, 1)', () async {
@@ -153,6 +184,35 @@ void main() {
       emissions.last.map((row) => row.id).toList(),
       ['u-old', 'p-new', 'u-new'],
     );
+  });
+
+  test(
+      'BannerDao.upsertBanner preserves isPinned == 1 when omitted on conflict',
+      () async {
+    final dao = db.bannerDao;
+
+    await dao.upsertBanner(
+      id: 'pinned-1',
+      title: 'Initial',
+      payloadJson: '{"text":"a"}',
+      isPinned: 1,
+      updatedAtUtcMs: 100,
+    );
+
+    await dao.upsertBanner(
+      id: 'pinned-1',
+      title: 'Updated',
+      payloadJson: '{"text":"b"}',
+      updatedAtUtcMs: 200,
+    );
+
+    final rows = await dao.watchAllOrdered().first;
+    expect(rows, hasLength(1));
+    final updated = rows.single;
+    expect(updated.title, 'Updated');
+    expect(updated.payloadJson, '{"text":"b"}');
+    expect(updated.updatedAtUtcMs, 200);
+    expect(updated.isPinned, 1);
   });
 
   test('EntitlementDao upserts, watches, and reads singleton row cleanly',
