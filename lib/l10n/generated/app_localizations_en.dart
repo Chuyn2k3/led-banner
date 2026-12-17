@@ -166,6 +166,13 @@ class AppLocalizationsEn extends AppLocalizations {
   String get tapTempoAction => 'Tap';
 
   @override
+  String get beatMicPermissionNotice =>
+      'Microphone access denied — Tap-Tempo is active';
+
+  @override
+  String get openSettingsAction => 'Open Settings';
+
+  @override
   String get syncHostMode => 'Host';
 
   @override
@@ -217,6 +224,26 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get syncQrReady => 'Synced and ready';
+
+  @override
+  String get syncFailureBleUnavailable =>
+      'Bluetooth unavailable — switched to Optical QR';
+
+  @override
+  String get syncFailureCameraPermissionDenied =>
+      'Camera permission denied — enter the 4-character room code or enable Camera in Settings';
+
+  @override
+  String get syncFailureInvalidQrPayload =>
+      'Invalid QR code — scan a host QR from LED Studio';
+
+  @override
+  String get syncFailureUnsupportedProtocolVersion =>
+      'Unsupported QR version — update the app on both phones';
+
+  @override
+  String get syncFailureCalibrationTimeout =>
+      'Calibration timed out — move closer to the host and try again';
 
   @override
   String get cancelAction => 'Cancel';

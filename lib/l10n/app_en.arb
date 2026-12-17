@@ -33,8 +33,12 @@
   "cueIndexBadge": "Cue {current} of {total}",
   "@cueIndexBadge": {
     "placeholders": {
-      "current": { "type": "int" },
-      "total": { "type": "int" }
+      "current": {
+        "type": "int"
+      },
+      "total": {
+        "type": "int"
+      }
     }
   },
   "holdToUnlockHint": "Hold 1.5s to unlock",
@@ -46,7 +50,9 @@
   "ledPreviewSemantics": "LED banner preview: {text}",
   "@ledPreviewSemantics": {
     "placeholders": {
-      "text": { "type": "String" }
+      "text": {
+        "type": "String"
+      }
     }
   },
   "clearMessageTooltip": "Clear message",
@@ -54,7 +60,9 @@
   "ledColorLabel": "LED color: {colorName}",
   "@ledColorLabel": {
     "placeholders": {
-      "colorName": { "type": "String" }
+      "colorName": {
+        "type": "String"
+      }
     }
   },
   "colorWhite": "White",
@@ -67,30 +75,42 @@
   "bpmReadout": "{bpm} BPM",
   "@bpmReadout": {
     "placeholders": {
-      "bpm": { "type": "int" }
+      "bpm": {
+        "type": "int"
+      }
     }
   },
   "tapTempoAction": "Tap",
+  "beatMicPermissionNotice": "Microphone access denied — Tap-Tempo is active",
+  "openSettingsAction": "Open Settings",
   "syncHostMode": "Host",
   "syncJoinMode": "Join",
   "syncRoomCodeLabel": "Room {code}",
   "@syncRoomCodeLabel": {
     "placeholders": {
-      "code": { "type": "String" }
+      "code": {
+        "type": "String"
+      }
     }
   },
   "syncRoomCodeHint": "4-character room code",
   "syncSlotCountLabel": "{count} phones",
   "@syncSlotCountLabel": {
     "placeholders": {
-      "count": { "type": "int" }
+      "count": {
+        "type": "int"
+      }
     }
   },
   "syncSlotBadge": "Slot {current}/{total}",
   "@syncSlotBadge": {
     "placeholders": {
-      "current": { "type": "int" },
-      "total": { "type": "int" }
+      "current": {
+        "type": "int"
+      },
+      "total": {
+        "type": "int"
+      }
     }
   },
   "syncTransportBle": "BLE Ready",
@@ -103,10 +123,17 @@
   "syncQrCalibrating": "Calibrating QR {frames}/3",
   "@syncQrCalibrating": {
     "placeholders": {
-      "frames": { "type": "int" }
+      "frames": {
+        "type": "int"
+      }
     }
   },
   "syncQrReady": "Synced and ready",
+  "syncFailureBleUnavailable": "Bluetooth unavailable — switched to Optical QR",
+  "syncFailureCameraPermissionDenied": "Camera permission denied — enter the 4-character room code or enable Camera in Settings",
+  "syncFailureInvalidQrPayload": "Invalid QR code — scan a host QR from LED Studio",
+  "syncFailureUnsupportedProtocolVersion": "Unsupported QR version — update the app on both phones",
+  "syncFailureCalibrationTimeout": "Calibration timed out — move closer to the host and try again",
   "cancelAction": "Cancel",
   "templatesTab": "Templates",
   "savedTab": "Saved",
@@ -122,7 +149,9 @@
   "exportingProgress": "Rendering {percent}%",
   "@exportingProgress": {
     "placeholders": {
-      "percent": { "type": "int" }
+      "percent": {
+        "type": "int"
+      }
     }
   },
   "exportCompleted": "Video ready to share",

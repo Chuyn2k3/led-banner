@@ -19,6 +19,7 @@ import 'package:led_banner_studio/features/presets/presentation/presets_sheet.da
 import 'package:led_banner_studio/features/studio/presentation/widgets/studio_control_card.dart';
 import 'package:led_banner_studio/features/studio/presentation/widgets/studio_quick_strip.dart';
 import 'package:led_banner_studio/l10n/generated/app_localizations.dart';
+import 'package:led_banner_studio/services/display/display_hardware_gateway.dart';
 import 'package:led_banner_studio/theme/studio_theme_extension.dart';
 import 'package:led_banner_studio/theme/studio_tokens.dart';
 
@@ -68,13 +69,25 @@ class _StudioScreenState extends ConsumerState<StudioScreen> {
     final theme = StudioThemeExtension.of(context);
     final config = ref.watch(bannerSessionProvider);
     final beatState = ref.watch(beatReactiveProvider);
-    final syncState = ref.watch(crowdSyncProvider);
+    final syncSummary = ref.watch(
+      crowdSyncProvider.select(
+        (s) => (
+          role: s.role,
+          isCalibrated: s.isCalibrated,
+          slotIndex: s.slotIndex,
+          totalSlots: s.totalSlots,
+          clockOffsetMs: s.clockOffsetMs,
+          sessionStartHostMs: s.sessionStartHostMs,
+        ),
+      ),
+    );
     final shaders = ref.watch(shaderBundleProvider);
     final entitlement = ref.watch(entitlementProvider);
     final isPro = ref.watch(isProEntitledProvider);
     final notifier = ref.read(bannerSessionProvider.notifier);
-    final syncTiming =
-        syncState.isCalibrated ? _syncNotifier.buildTimingForPlayback() : null;
+    final syncTiming = syncSummary.isCalibrated
+        ? _syncNotifier.buildTimingForPlayback()
+        : null;
 
     ref
       ..listen<String>(
@@ -89,6 +102,8 @@ class _StudioScreenState extends ConsumerState<StudioScreen> {
           }
         },
       );
+
+    final displayGateway = ref.read(displayHardwareGatewayProvider);
 
     return Scaffold(
       backgroundColor: theme.surfacePrimary,
@@ -116,6 +131,7 @@ class _StudioScreenState extends ConsumerState<StudioScreen> {
         },
         onToggleMirror: notifier.toggleMirror,
         onTapTempo: _beatNotifier.recordTapTempo,
+        onOpenSettings: () => unawaited(displayGateway.openAppSettings()),
         onCueSelected: _syncTextController,
         onDisplayPressed: _openStage,
         onOpenPresets: () => unawaited(showPresetsSheet(context)),
@@ -141,6 +157,7 @@ class _StudioScrollBody extends StatelessWidget {
     required this.onToggleBeat,
     required this.onToggleMirror,
     required this.onTapTempo,
+    required this.onOpenSettings,
     required this.onCueSelected,
     required this.onDisplayPressed,
     required this.onOpenPresets,
@@ -161,6 +178,7 @@ class _StudioScrollBody extends StatelessWidget {
   final VoidCallback onToggleBeat;
   final VoidCallback onToggleMirror;
   final VoidCallback onTapTempo;
+  final VoidCallback onOpenSettings;
   final ValueChanged<String> onCueSelected;
   final VoidCallback onDisplayPressed;
   final VoidCallback onOpenPresets;
@@ -215,7 +233,9 @@ class _StudioScrollBody extends StatelessWidget {
                   const SizedBox(height: StudioTokens.spaceSm),
                   BeatFallbackBar(
                     bpm: beatState.bpm,
+                    failure: beatState.failure,
                     onTapTempo: onTapTempo,
+                    onOpenSettings: onOpenSettings,
                   ),
                 ],
                 const SizedBox(height: StudioTokens.spaceMd),

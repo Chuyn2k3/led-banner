@@ -66,15 +66,30 @@ class _StagePlayerScreenState extends ConsumerState<StagePlayerScreen>
     final config = ref.watch(bannerSessionProvider);
     final lockState = ref.watch(stagePlayerProvider);
     final beatState = ref.watch(beatReactiveProvider);
-    final syncState = ref.watch(crowdSyncProvider);
+    final syncSummary = ref.watch(
+      crowdSyncProvider.select(
+        (s) => (
+          role: s.role,
+          isCalibrated: s.isCalibrated,
+          slotIndex: s.slotIndex,
+          totalSlots: s.totalSlots,
+          clockOffsetMs: s.clockOffsetMs,
+          sessionStartHostMs: s.sessionStartHostMs,
+        ),
+      ),
+    );
     final shaders = ref.watch(shaderBundleProvider);
     final stageNotifier = ref.read(stagePlayerProvider.notifier);
     final sessionNotifier = ref.read(bannerSessionProvider.notifier);
-    final syncTiming =
-        syncState.isCalibrated ? _syncNotifier.buildTimingForPlayback() : null;
+    final syncTiming = syncSummary.isCalibrated
+        ? _syncNotifier.buildTimingForPlayback()
+        : null;
     final syncBadgeLabel =
-        syncState.role != CrowdSyncRole.idle && syncState.isCalibrated
-            ? l10n.syncSlotBadge(syncState.slotIndex + 1, syncState.totalSlots)
+        syncSummary.role != CrowdSyncRole.idle && syncSummary.isCalibrated
+            ? l10n.syncSlotBadge(
+                syncSummary.slotIndex + 1,
+                syncSummary.totalSlots,
+              )
             : null;
 
     return PopScope(
@@ -243,8 +258,8 @@ class _UnlockedStageHud extends StatelessWidget {
                         _HudStatusPill(
                           label: l10n.cueIndexBadge(currentCue, totalCues),
                         ),
-                      if (syncBadgeLabel != null)
-                        _HudStatusPill(label: syncBadgeLabel!),
+                      if (syncBadgeLabel case final badgeLabel?)
+                        _HudStatusPill(label: badgeLabel),
                     ],
                   ),
                 ),

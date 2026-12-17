@@ -2,7 +2,9 @@ import 'dart:async';
 
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:led_banner_studio/features/crowd_sync/domain/crowd_sync_codec.dart';
 import 'package:led_banner_studio/features/crowd_sync/domain/crowd_sync_models.dart';
 import 'package:led_banner_studio/features/crowd_sync/presentation/crowd_sync_notifier.dart';
 import 'package:led_banner_studio/features/crowd_sync/presentation/widgets/qr_matrix_painter.dart';
@@ -10,10 +12,24 @@ import 'package:led_banner_studio/features/led_engine/presentation/banner_sessio
 import 'package:led_banner_studio/features/monetization/presentation/entitlement_notifier.dart';
 import 'package:led_banner_studio/features/monetization/presentation/pro_unlock_sheet.dart';
 import 'package:led_banner_studio/l10n/generated/app_localizations.dart';
+import 'package:led_banner_studio/services/display/display_hardware_gateway.dart';
 import 'package:led_banner_studio/theme/studio_theme_extension.dart';
 import 'package:led_banner_studio/theme/studio_tokens.dart';
 
 enum _CrowdSyncMode { host, join }
+
+typedef _CrowdSyncUiSummary = ({
+  CrowdSyncRole role,
+  CrowdSyncTransport transport,
+  String roomCode,
+  int totalSlots,
+  int slotIndex,
+  bool isCalibrated,
+  int calibratedQrFrames,
+  CrowdSyncFailure? failure,
+  bool isAdvertising,
+  bool isConnecting,
+});
 
 class CrowdSyncPanel extends ConsumerStatefulWidget {
   const CrowdSyncPanel({
@@ -62,9 +78,23 @@ class _CrowdSyncPanelState extends ConsumerState<CrowdSyncPanel> {
   Widget build(BuildContext context) {
     final theme = StudioThemeExtension.of(context);
     final l10n = AppLocalizations.of(context);
-    final syncState = ref.watch(crowdSyncProvider);
+    final syncSummary = ref.watch(
+      crowdSyncProvider.select(
+        (s) => (
+          role: s.role,
+          transport: s.transport,
+          roomCode: s.roomCode,
+          totalSlots: s.totalSlots,
+          slotIndex: s.slotIndex,
+          isCalibrated: s.isCalibrated,
+          calibratedQrFrames: s.calibratedQrFrames,
+          failure: s.failure,
+          isAdvertising: s.isAdvertising,
+          isConnecting: s.isConnecting,
+        ),
+      ),
+    );
     final syncNotifier = ref.read(crowdSyncProvider.notifier);
-    final bannerConfig = ref.watch(bannerSessionProvider);
     final isPro = ref.watch(isProEntitledProvider);
 
     return Column(
@@ -82,23 +112,36 @@ class _CrowdSyncPanelState extends ConsumerState<CrowdSyncPanel> {
             _CrowdSyncMode.join: _ModeSegmentLabel(label: l10n.syncJoinMode),
           },
         ),
+        if (syncSummary.failure case final failure?) ...[
+          const SizedBox(height: StudioTokens.spaceSm),
+          _SyncFailureBanner(
+            failure: failure,
+            onOpenSettings: () => unawaited(
+              ref.read(displayHardwareGatewayProvider).openAppSettings(),
+            ),
+          ),
+        ],
         const SizedBox(height: StudioTokens.spaceMd),
         switch (_mode) {
           _CrowdSyncMode.host => _HostSyncView(
-              syncState: syncState,
+              syncSummary: syncSummary,
               onSelectSlots: syncNotifier.setTotalSlots,
               onStartHosting: () {
                 if (!isPro) {
                   unawaited(showProUnlockSheet(context));
                   return;
                 }
-                unawaited(syncNotifier.startHosting(config: bannerConfig));
+                unawaited(
+                  syncNotifier.startHosting(
+                    config: ref.read(bannerSessionProvider),
+                  ),
+                );
               },
               onStartSyncedDisplay: widget.onStartSyncedDisplay,
               onLeave: () => unawaited(syncNotifier.stopSession()),
             ),
           _CrowdSyncMode.join => _JoinSyncView(
-              syncState: syncState,
+              syncSummary: syncSummary,
               roomCodeController: _roomCodeController,
               onJoinBle: () {
                 if (!isPro) {
@@ -120,6 +163,84 @@ class _CrowdSyncPanelState extends ConsumerState<CrowdSyncPanel> {
             ),
         },
       ],
+    );
+  }
+}
+
+class _SyncFailureBanner extends StatelessWidget {
+  const _SyncFailureBanner({
+    required this.failure,
+    required this.onOpenSettings,
+  });
+
+  final CrowdSyncFailure failure;
+  final VoidCallback onOpenSettings;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = StudioThemeExtension.of(context);
+    final l10n = AppLocalizations.of(context);
+    final message = switch (failure) {
+      BleUnavailable() => l10n.syncFailureBleUnavailable,
+      CameraPermissionDenied() => l10n.syncFailureCameraPermissionDenied,
+      InvalidQrPayload() => l10n.syncFailureInvalidQrPayload,
+      UnsupportedProtocolVersion() =>
+        l10n.syncFailureUnsupportedProtocolVersion,
+      CalibrationTimeout() => l10n.syncFailureCalibrationTimeout,
+    };
+    final showSettings =
+        failure is CameraPermissionDenied || failure is BleUnavailable;
+
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: theme.surfaceElevated,
+        borderRadius: StudioTokens.radiusMd,
+        border: Border.all(color: theme.borderHairline),
+      ),
+      child: Padding(
+        padding: const EdgeInsetsDirectional.symmetric(
+          horizontal: StudioTokens.spaceMd,
+          vertical: StudioTokens.spaceSm,
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Icon(
+                  CupertinoIcons.exclamationmark_triangle,
+                  size: 16,
+                  color: theme.textSecondary,
+                ),
+                const SizedBox(width: StudioTokens.spaceSm),
+                Expanded(
+                  child: Text(
+                    message,
+                    style: TextStyle(
+                      color: theme.textSecondary,
+                      fontSize: 12,
+                      fontWeight: FontWeight.w500,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            if (showSettings) ...[
+              const SizedBox(height: StudioTokens.spaceXs),
+              Align(
+                alignment: AlignmentDirectional.centerEnd,
+                child: _SyncActionButton(
+                  icon: CupertinoIcons.gear,
+                  label: l10n.openSettingsAction,
+                  isPrimary: false,
+                  onPressed: onOpenSettings,
+                ),
+              ),
+            ],
+          ],
+        ),
+      ),
     );
   }
 }
@@ -147,14 +268,14 @@ class _ModeSegmentLabel extends StatelessWidget {
 
 class _HostSyncView extends StatelessWidget {
   const _HostSyncView({
-    required this.syncState,
+    required this.syncSummary,
     required this.onSelectSlots,
     required this.onStartHosting,
     required this.onStartSyncedDisplay,
     required this.onLeave,
   });
 
-  final CrowdSyncState syncState;
+  final _CrowdSyncUiSummary syncSummary;
   final ValueChanged<int> onSelectSlots;
   final VoidCallback onStartHosting;
   final VoidCallback onStartSyncedDisplay;
@@ -164,8 +285,8 @@ class _HostSyncView extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = StudioThemeExtension.of(context);
     final l10n = AppLocalizations.of(context);
-    final isHosting = syncState.role == CrowdSyncRole.host;
-    final transportLabel = syncState.transport == CrowdSyncTransport.ble
+    final isHosting = syncSummary.role == CrowdSyncRole.host;
+    final transportLabel = syncSummary.transport == CrowdSyncTransport.ble
         ? l10n.syncTransportBle
         : l10n.syncTransportQr;
 
@@ -173,7 +294,7 @@ class _HostSyncView extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         _SlotCountSelector(
-          totalSlots: syncState.totalSlots,
+          totalSlots: syncSummary.totalSlots,
           onSelectCount: onSelectSlots,
         ),
         const SizedBox(height: StudioTokens.spaceMd),
@@ -192,7 +313,7 @@ class _HostSyncView extends StatelessWidget {
             runSpacing: StudioTokens.spaceXs,
             children: [
               Text(
-                l10n.syncRoomCodeLabel(syncState.roomCode),
+                l10n.syncRoomCodeLabel(syncSummary.roomCode),
                 style: TextStyle(
                   color: theme.textPrimary,
                   fontSize: 15,
@@ -204,13 +325,7 @@ class _HostSyncView extends StatelessWidget {
             ],
           ),
           const SizedBox(height: StudioTokens.spaceMd),
-          Center(
-            child: DynamicQrCard(
-              data: syncState.currentQrPayload ?? '',
-              size: 152,
-              semanticLabel: l10n.syncRoomCodeLabel(syncState.roomCode),
-            ),
-          ),
+          _LiveQrCardSlot(roomCode: syncSummary.roomCode),
           const SizedBox(height: StudioTokens.spaceMd),
           _SyncActionButton(
             icon: CupertinoIcons.play_fill,
@@ -231,9 +346,30 @@ class _HostSyncView extends StatelessWidget {
   }
 }
 
+class _LiveQrCardSlot extends ConsumerWidget {
+  const _LiveQrCardSlot({required this.roomCode});
+
+  final String roomCode;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final l10n = AppLocalizations.of(context);
+    final qrPayload = ref.watch(
+      crowdSyncProvider.select((s) => s.currentQrPayload),
+    );
+    return Center(
+      child: DynamicQrCard(
+        data: qrPayload ?? '',
+        size: 152,
+        semanticLabel: l10n.syncRoomCodeLabel(roomCode),
+      ),
+    );
+  }
+}
+
 class _JoinSyncView extends StatelessWidget {
   const _JoinSyncView({
-    required this.syncState,
+    required this.syncSummary,
     required this.roomCodeController,
     required this.onJoinBle,
     required this.onScanQr,
@@ -242,7 +378,7 @@ class _JoinSyncView extends StatelessWidget {
     required this.onLeave,
   });
 
-  final CrowdSyncState syncState;
+  final _CrowdSyncUiSummary syncSummary;
   final TextEditingController roomCodeController;
   final VoidCallback onJoinBle;
   final VoidCallback onScanQr;
@@ -255,11 +391,11 @@ class _JoinSyncView extends StatelessWidget {
     final theme = StudioThemeExtension.of(context);
     final l10n = AppLocalizations.of(context);
     final isJoinCalibrated =
-        syncState.role == CrowdSyncRole.joiner && syncState.isCalibrated;
+        syncSummary.role == CrowdSyncRole.joiner && syncSummary.isCalibrated;
     final calibrationLabel = isJoinCalibrated
         ? l10n.syncQrReady
-        : (syncState.calibratedQrFrames > 0
-            ? l10n.syncQrCalibrating(syncState.calibratedQrFrames)
+        : (syncSummary.calibratedQrFrames > 0
+            ? l10n.syncQrCalibrating(syncSummary.calibratedQrFrames)
             : null);
 
     return Column(
@@ -267,6 +403,7 @@ class _JoinSyncView extends StatelessWidget {
       children: [
         _RoomJoinRow(
           controller: roomCodeController,
+          isConnecting: syncSummary.isConnecting,
           onJoinBle: onJoinBle,
         ),
         const SizedBox(height: StudioTokens.spaceSm),
@@ -291,8 +428,8 @@ class _JoinSyncView extends StatelessWidget {
         ],
         const SizedBox(height: StudioTokens.spaceMd),
         _SlotPositionSelector(
-          totalSlots: syncState.totalSlots,
-          selectedIndex: syncState.slotIndex,
+          totalSlots: syncSummary.totalSlots,
+          selectedIndex: syncSummary.slotIndex,
           onSelectSlot: onSelectSlot,
         ),
         if (isJoinCalibrated) ...[
@@ -319,10 +456,12 @@ class _JoinSyncView extends StatelessWidget {
 class _RoomJoinRow extends StatelessWidget {
   const _RoomJoinRow({
     required this.controller,
+    required this.isConnecting,
     required this.onJoinBle,
   });
 
   final TextEditingController controller;
+  final bool isConnecting;
   final VoidCallback onJoinBle;
 
   @override
@@ -332,9 +471,27 @@ class _RoomJoinRow extends StatelessWidget {
 
     final field = TextField(
       controller: controller,
+      maxLength: CrowdSyncPayloadCodec.roomCodeLength,
+      buildCounter:
+          (_, {required currentLength, required isFocused, maxLength}) => null,
+      inputFormatters: [
+        FilteringTextInputFormatter.allow(RegExp('[a-zA-Z0-9]')),
+        LengthLimitingTextInputFormatter(
+          CrowdSyncPayloadCodec.roomCodeLength,
+        ),
+        TextInputFormatter.withFunction((oldValue, newValue) {
+          final upper = newValue.text.toUpperCase();
+          return upper == newValue.text
+              ? newValue
+              : newValue.copyWith(
+                  text: upper,
+                  selection: newValue.selection,
+                );
+        }),
+      ],
       textCapitalization: TextCapitalization.characters,
       textInputAction: TextInputAction.done,
-      onSubmitted: (_) => onJoinBle(),
+      onSubmitted: isConnecting ? null : (_) => onJoinBle(),
       style: TextStyle(
         color: theme.textPrimary,
         fontSize: 14,
@@ -365,7 +522,8 @@ class _RoomJoinRow extends StatelessWidget {
       icon: CupertinoIcons.bluetooth,
       label: l10n.syncJoinBleAction,
       isPrimary: true,
-      onPressed: onJoinBle,
+      isLoading: isConnecting,
+      onPressed: isConnecting ? null : onJoinBle,
     );
 
     return LayoutBuilder(
@@ -561,62 +719,79 @@ class _SyncActionButton extends StatelessWidget {
     required this.label,
     required this.isPrimary,
     required this.onPressed,
+    this.isLoading = false,
   });
 
   final IconData icon;
   final String label;
   final bool isPrimary;
-  final VoidCallback onPressed;
+  final VoidCallback? onPressed;
+  final bool isLoading;
 
   @override
   Widget build(BuildContext context) {
     final theme = StudioThemeExtension.of(context);
+    final isEnabled = onPressed != null && !isLoading;
     final bgColor = isPrimary ? theme.actionPrimaryBg : theme.surfaceControl;
     final fgColor = isPrimary ? theme.actionPrimaryFg : theme.textPrimary;
 
     return Semantics(
       button: true,
+      enabled: isEnabled,
       label: label,
-      child: Material(
-        color: bgColor,
-        shape: RoundedRectangleBorder(
-          borderRadius: StudioTokens.radiusMd,
-          side: isPrimary
-              ? BorderSide.none
-              : BorderSide(color: theme.borderHairline),
-        ),
-        child: InkWell(
-          borderRadius: StudioTokens.radiusMd,
-          onTap: onPressed,
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(
-              minWidth: StudioTokens.minTapTarget,
-              minHeight: StudioTokens.minTapTarget,
-            ),
-            child: Padding(
-              padding: const EdgeInsetsDirectional.symmetric(
-                horizontal: StudioTokens.spaceMd,
-                vertical: StudioTokens.spaceSm,
+      child: Opacity(
+        opacity: isEnabled ? 1.0 : 0.6,
+        child: Material(
+          color: bgColor,
+          shape: RoundedRectangleBorder(
+            borderRadius: StudioTokens.radiusMd,
+            side: isPrimary
+                ? BorderSide.none
+                : BorderSide(color: theme.borderHairline),
+          ),
+          child: InkWell(
+            borderRadius: StudioTokens.radiusMd,
+            onTap: isEnabled ? onPressed : null,
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(
+                minWidth: StudioTokens.minTapTarget,
+                minHeight: StudioTokens.minTapTarget,
               ),
-              child: ExcludeSemantics(
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    Icon(icon, size: 15, color: fgColor),
-                    const SizedBox(width: StudioTokens.spaceXs),
-                    Flexible(
-                      child: Text(
-                        label,
-                        textAlign: TextAlign.center,
-                        style: TextStyle(
-                          color: fgColor,
-                          fontSize: 14,
-                          fontWeight: FontWeight.w700,
+              child: Padding(
+                padding: const EdgeInsetsDirectional.symmetric(
+                  horizontal: StudioTokens.spaceMd,
+                  vertical: StudioTokens.spaceSm,
+                ),
+                child: ExcludeSemantics(
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      if (isLoading)
+                        SizedBox(
+                          width: 15,
+                          height: 15,
+                          child: CupertinoActivityIndicator(
+                            radius: 7.5,
+                            color: fgColor,
+                          ),
+                        )
+                      else
+                        Icon(icon, size: 15, color: fgColor),
+                      const SizedBox(width: StudioTokens.spaceXs),
+                      Flexible(
+                        child: Text(
+                          label,
+                          textAlign: TextAlign.center,
+                          style: TextStyle(
+                            color: fgColor,
+                            fontSize: 14,
+                            fontWeight: FontWeight.w700,
+                          ),
                         ),
                       ),
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
               ),
             ),

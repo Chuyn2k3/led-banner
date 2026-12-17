@@ -31,12 +31,22 @@ abstract interface class P2pSyncGateway {
     required String encodedPayload,
   });
 
+  Future<void> updateHostPayload({required String encodedPayload});
+
   Future<void> stopHostAdvertising();
 
   Future<Result<BleConnectResult, P2pSyncFailure>> connectAndSampleBle({
     required String roomCode,
     required int Function() readMonoMs,
   });
+
+  /// Cancels any in-flight BLE join/scan and settles its pending callback.
+  Future<void> cancelJoin() async {}
+
+  /// Reads the native OS monotonic boot clock (millisecond domain used by the
+  /// BLE GATT time ping-pong). Returns `null` when no native handler is
+  /// available so callers can fall back to an app-lifetime Stopwatch.
+  Future<int?> readNativeMonotonicClockMs() async => null;
 
   void dispose();
 }
@@ -47,43 +57,77 @@ final class SystemP2pSyncGateway implements P2pSyncGateway {
 
   bool _isAdvertising = false;
   bool _isDisposed = false;
+  int _hostGeneration = 0;
+  Future<void> _operationQueue = Future<void>.value();
+
+  Future<T> _enqueue<T>(Future<T> Function() action) {
+    final completer = Completer<T>();
+    _operationQueue = _operationQueue.then((_) async {
+      try {
+        completer.complete(await action());
+      } on Object catch (error, stackTrace) {
+        completer.completeError(error, stackTrace);
+      }
+    });
+    return completer.future;
+  }
 
   @override
   Future<Result<void, P2pSyncFailure>> startHostAdvertising({
     required String roomCode,
     required String encodedPayload,
-  }) async {
+  }) {
     if (_isDisposed) {
-      return const Err(P2pBleUnavailable());
+      return Future.value(const Err(P2pBleUnavailable()));
     }
-    try {
-      await _channel.invokeMethod<void>(
-        'startHostAdvertising',
-        <String, Object?>{
-          'roomCode': roomCode,
-          'payload': encodedPayload,
-        },
-      );
-      if (_isDisposed) {
-        await stopHostAdvertising();
-        return const Err(P2pBleUnavailable());
+    final generation = ++_hostGeneration;
+    return _enqueue(() async {
+      if (_isDisposed || _hostGeneration != generation) {
+        return const Err<void, P2pSyncFailure>(P2pBleUnavailable());
       }
-      _isAdvertising = true;
-      return const Ok(null);
-    } on MissingPluginException {
-      _isAdvertising = false;
-      return const Err(P2pBleUnavailable());
-    } on PlatformException catch (e) {
-      _isAdvertising = false;
-      if (e.code == 'ble_unavailable') {
-        return const Err(P2pBleUnavailable());
+      try {
+        await _channel.invokeMethod<void>(
+          'startHostAdvertising',
+          <String, Object?>{
+            'roomCode': roomCode,
+            'payload': encodedPayload,
+          },
+        );
+        if (_isDisposed || _hostGeneration != generation) {
+          await _stopHostAdvertisingNow();
+          return const Err<void, P2pSyncFailure>(P2pBleUnavailable());
+        }
+        _isAdvertising = true;
+        return const Ok<void, P2pSyncFailure>(null);
+      } on MissingPluginException {
+        _isAdvertising = false;
+        return const Err<void, P2pSyncFailure>(P2pBleUnavailable());
+      } on PlatformException catch (e) {
+        _isAdvertising = false;
+        if (e.code == 'ble_unavailable') {
+          return const Err<void, P2pSyncFailure>(P2pBleUnavailable());
+        }
+        return const Err<void, P2pSyncFailure>(P2pConnectionFailed());
       }
-      return const Err(P2pConnectionFailed());
-    }
+    });
   }
 
   @override
-  Future<void> stopHostAdvertising() async {
+  Future<void> updateHostPayload({required String encodedPayload}) async {
+    if (_isDisposed) return;
+    try {
+      await _channel.invokeMethod<void>(
+        'updateHostPayload',
+        <String, Object?>{'payload': encodedPayload},
+      );
+    } on MissingPluginException {
+      // Safe graceful no-op when native BLE channel is absent.
+    } on PlatformException {
+      // Best-effort update when platform channel reports an error.
+    }
+  }
+
+  Future<void> _stopHostAdvertisingNow() async {
     _isAdvertising = false;
     try {
       await _channel.invokeMethod<void>('stopHostAdvertising');
@@ -95,32 +139,60 @@ final class SystemP2pSyncGateway implements P2pSyncGateway {
   }
 
   @override
+  Future<void> stopHostAdvertising() {
+    _hostGeneration++;
+    return _stopHostAdvertisingNow();
+  }
+
+  @override
   Future<Result<BleConnectResult, P2pSyncFailure>> connectAndSampleBle({
     required String roomCode,
     required int Function() readMonoMs,
-  }) async {
+  }) {
     if (_isDisposed) {
-      return const Err(P2pBleUnavailable());
+      return Future.value(const Err(P2pBleUnavailable()));
     }
-    try {
-      final raw = await _channel.invokeMethod<Object?>(
-        'connectAndSampleBle',
-        <String, Object?>{
-          'roomCode': roomCode,
-          'clientMonoMs': readMonoMs(),
-        },
-      );
+    return _enqueue(() async {
       if (_isDisposed) {
-        return const Err(P2pBleUnavailable());
+        return const Err<BleConnectResult, P2pSyncFailure>(P2pBleUnavailable());
       }
-      return _parseBleResponse(raw);
+      try {
+        final raw = await _channel.invokeMethod<Object?>(
+          'connectAndSampleBle',
+          <String, Object?>{
+            'roomCode': roomCode,
+            'clientMonoMs': readMonoMs(),
+          },
+        );
+        if (_isDisposed) {
+          return const Err<BleConnectResult, P2pSyncFailure>(
+            P2pBleUnavailable(),
+          );
+        }
+        return _parseBleResponse(raw);
+      } on MissingPluginException {
+        return const Err<BleConnectResult, P2pSyncFailure>(P2pBleUnavailable());
+      } on PlatformException catch (e) {
+        if (e.code == 'ble_unavailable') {
+          return const Err<BleConnectResult, P2pSyncFailure>(
+            P2pBleUnavailable(),
+          );
+        }
+        return const Err<BleConnectResult, P2pSyncFailure>(
+          P2pConnectionFailed(),
+        );
+      }
+    });
+  }
+
+  @override
+  Future<void> cancelJoin() async {
+    try {
+      await _channel.invokeMethod<void>('cancelJoin');
     } on MissingPluginException {
-      return const Err(P2pBleUnavailable());
-    } on PlatformException catch (e) {
-      if (e.code == 'ble_unavailable') {
-        return const Err(P2pBleUnavailable());
-      }
-      return const Err(P2pConnectionFailed());
+      // Safe graceful no-op when native BLE channel is absent.
+    } on PlatformException {
+      // Best-effort cancel when platform channel reports an error.
     }
   }
 
@@ -153,6 +225,17 @@ final class SystemP2pSyncGateway implements P2pSyncGateway {
   }
 
   @override
+  Future<int?> readNativeMonotonicClockMs() async {
+    try {
+      return await _channel.invokeMethod<int>('getMonotonicClockMs');
+    } on MissingPluginException {
+      return null;
+    } on PlatformException {
+      return null;
+    }
+  }
+
+  @override
   void dispose() {
     if (_isDisposed) return;
     _isDisposed = true;
@@ -175,10 +258,13 @@ final class FakeP2pSyncGateway implements P2pSyncGateway {
 
   int startAdvertisingCount = 0;
   int stopAdvertisingCount = 0;
+  int updatePayloadCount = 0;
+  int cancelJoinCount = 0;
   int connectCount = 0;
   bool isAdvertising = false;
   String? lastRoomCode;
   String? lastEncodedPayload;
+  int? nativeClockMs;
   bool _isDisposed = false;
 
   @override
@@ -208,6 +294,13 @@ final class FakeP2pSyncGateway implements P2pSyncGateway {
   }
 
   @override
+  Future<void> updateHostPayload({required String encodedPayload}) async {
+    if (_isDisposed) return;
+    updatePayloadCount++;
+    lastEncodedPayload = encodedPayload;
+  }
+
+  @override
   Future<void> stopHostAdvertising() async {
     stopAdvertisingCount++;
     isAdvertising = false;
@@ -234,6 +327,14 @@ final class FakeP2pSyncGateway implements P2pSyncGateway {
 
     return joinResult ?? const Err(P2pBleUnavailable());
   }
+
+  @override
+  Future<void> cancelJoin() async {
+    cancelJoinCount++;
+  }
+
+  @override
+  Future<int?> readNativeMonotonicClockMs() async => nativeClockMs;
 
   @override
   void dispose() {

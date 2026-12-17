@@ -208,6 +208,59 @@ void main() {
         );
       },
     );
+
+    test(
+      'stopHostAdvertising preempts stalled startHostAdvertising without queue deadlock and updateHostPayload handles channel errors',
+      () async {
+        final messenger =
+            TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+        final startCompleter = Completer<void>();
+        final invoked = <String>[];
+
+        messenger.setMockMethodCallHandler(channel, (call) async {
+          invoked.add(call.method);
+          if (call.method == 'startHostAdvertising') {
+            await startCompleter.future;
+          }
+          return null;
+        });
+        addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+
+        final gateway = SystemP2pSyncGateway();
+        addTearDown(gateway.dispose);
+
+        final pendingStart = gateway.startHostAdvertising(
+          roomCode: 'AB23',
+          encodedPayload: '{}',
+        );
+        await Future<void>.delayed(Duration.zero);
+
+        // Must complete immediately without waiting for stalled startHostAdvertising
+        await gateway.stopHostAdvertising();
+        expect(invoked, ['startHostAdvertising', 'stopHostAdvertising']);
+
+        startCompleter.complete();
+        expect(
+          await pendingStart,
+          const Err<void, P2pSyncFailure>(P2pBleUnavailable()),
+        );
+
+        await gateway.updateHostPayload(encodedPayload: '{"v":1}');
+        expect(invoked.last, 'updateHostPayload');
+
+        messenger.setMockMethodCallHandler(
+          channel,
+          (call) => throw MissingPluginException('missing'),
+        );
+        await gateway.updateHostPayload(encodedPayload: '{"v":1}');
+
+        messenger.setMockMethodCallHandler(
+          channel,
+          (call) => throw PlatformException(code: 'err'),
+        );
+        await gateway.updateHostPayload(encodedPayload: '{"v":1}');
+      },
+    );
   });
 
   group('CrowdSyncState', () {
@@ -502,7 +555,7 @@ void main() {
 
           // Obs 1: 1500 - 1000 + 45 = 545
           expect(
-            notifier.ingestScannedQrPayload(encodeAt('ROOM1', 1500)),
+            notifier.ingestScannedQrPayload(encodeAt('RM01', 1500)),
             const Ok<void, CrowdSyncFailure>(null),
           );
           expect(container.read(crowdSyncProvider).calibratedQrFrames, 1);
@@ -512,7 +565,7 @@ void main() {
           // Obs 2: 2900 - 2000 + 45 = 945 (outlier)
           monoMs = 2000;
           expect(
-            notifier.ingestScannedQrPayload(encodeAt('ROOM1', 2900)),
+            notifier.ingestScannedQrPayload(encodeAt('RM01', 2900)),
             const Ok<void, CrowdSyncFailure>(null),
           );
           expect(container.read(crowdSyncProvider).calibratedQrFrames, 2);
@@ -521,7 +574,7 @@ void main() {
           // Obs 3: 3502 - 3000 + 45 = 547 -> median = 547
           monoMs = 3000;
           expect(
-            notifier.ingestScannedQrPayload(encodeAt('ROOM1', 3502)),
+            notifier.ingestScannedQrPayload(encodeAt('RM01', 3502)),
             const Ok<void, CrowdSyncFailure>(null),
           );
           final calibrated = container.read(crowdSyncProvider);
@@ -544,14 +597,137 @@ void main() {
           // Scanning a different roomCode resets observations & calibration
           monoMs = 4000;
           expect(
-            notifier.ingestScannedQrPayload(encodeAt('ROOM2', 4100)),
+            notifier.ingestScannedQrPayload(encodeAt('RM02', 4100)),
             const Ok<void, CrowdSyncFailure>(null),
           );
           final resetState = container.read(crowdSyncProvider);
-          expect(resetState.roomCode, 'ROOM2');
+          expect(resetState.roomCode, 'RM02');
           expect(resetState.calibratedQrFrames, 1);
           expect(resetState.isCalibrated, isFalse);
           expect(notifier.buildTimingForPlayback(), isNull);
+        } finally {
+          container.dispose();
+          gateway.dispose();
+        }
+      },
+    );
+
+    testWidgets(
+      'ingestScannedQrPayload ignores duplicate/out-of-order frames and resets on sessionStartHostMs change',
+      (tester) async {
+        var monoMs = 1000;
+        final gateway = FakeP2pSyncGateway();
+        final container = ProviderContainer(
+          overrides: [
+            p2pSyncGatewayProvider.overrideWithValue(gateway),
+            monotonicClockMsProvider.overrideWithValue(() => monoMs),
+          ],
+        );
+
+        try {
+          final notifier = container.read(crowdSyncProvider.notifier);
+
+          String encodeAt(String room, int t0, int hostNowMs) {
+            return CrowdSyncPayloadCodec.encode(
+              CrowdSyncQrFrame(
+                protocolVersion: CrowdSyncQrFrame.currentVersion,
+                roomCode: room,
+                text: 'STRICT',
+                totalSlots: 2,
+                sessionStartHostMs: t0,
+                hostNowMs: hostNowMs,
+                velocityDpPerSec: 220,
+                matrixRows: 20,
+                primaryColorArgb: 0xFFFFFFFF,
+              ),
+            );
+          }
+
+          expect(
+            notifier.ingestScannedQrPayload(encodeAt('SS01', 9000, 1500)),
+            const Ok<void, CrowdSyncFailure>(null),
+          );
+          expect(container.read(crowdSyncProvider).calibratedQrFrames, 1);
+
+          // Duplicate and out-of-order host timestamps are ignored.
+          expect(
+            notifier.ingestScannedQrPayload(encodeAt('SS01', 9000, 1500)),
+            const Ok<void, CrowdSyncFailure>(null),
+          );
+          expect(
+            notifier.ingestScannedQrPayload(encodeAt('SS01', 9000, 1400)),
+            const Ok<void, CrowdSyncFailure>(null),
+          );
+          expect(container.read(crowdSyncProvider).calibratedQrFrames, 1);
+          expect(container.read(crowdSyncProvider).isCalibrated, isFalse);
+
+          monoMs = 2000;
+          expect(
+            notifier.ingestScannedQrPayload(encodeAt('SS01', 9000, 1600)),
+            const Ok<void, CrowdSyncFailure>(null),
+          );
+          expect(container.read(crowdSyncProvider).calibratedQrFrames, 2);
+
+          monoMs = 3000;
+          expect(
+            notifier.ingestScannedQrPayload(encodeAt('SS01', 9000, 1700)),
+            const Ok<void, CrowdSyncFailure>(null),
+          );
+          expect(container.read(crowdSyncProvider).isCalibrated, isTrue);
+
+          // New session with the same room code resets observations.
+          monoMs = 4000;
+          expect(
+            notifier.ingestScannedQrPayload(encodeAt('SS01', 9999, 1800)),
+            const Ok<void, CrowdSyncFailure>(null),
+          );
+          final reset = container.read(crowdSyncProvider);
+          expect(reset.isCalibrated, isFalse);
+          expect(reset.calibratedQrFrames, 1);
+          expect(reset.sessionStartHostMs, 9999);
+          expect(notifier.buildTimingForPlayback(), isNull);
+        } finally {
+          container.dispose();
+          gateway.dispose();
+        }
+      },
+    );
+
+    testWidgets(
+      'joinViaBle rejects room codes that are not 4 alphanumeric characters',
+      (tester) async {
+        final gateway = FakeP2pSyncGateway();
+        final container = ProviderContainer(
+          overrides: [p2pSyncGatewayProvider.overrideWithValue(gateway)],
+        );
+
+        try {
+          final notifier = container.read(crowdSyncProvider.notifier);
+          expect(
+            await notifier.joinViaBle('ROOM1'),
+            const Err<void, CrowdSyncFailure>(InvalidQrPayload()),
+          );
+          expect(
+            container.read(crowdSyncProvider).failure,
+            const InvalidQrPayload(),
+          );
+          expect(
+            await notifier.joinViaBle('AB'),
+            const Err<void, CrowdSyncFailure>(InvalidQrPayload()),
+          );
+          expect(
+            container.read(crowdSyncProvider).failure,
+            const InvalidQrPayload(),
+          );
+          expect(
+            await notifier.joinViaBle('AB-1'),
+            const Err<void, CrowdSyncFailure>(InvalidQrPayload()),
+          );
+          expect(
+            container.read(crowdSyncProvider).failure,
+            const InvalidQrPayload(),
+          );
+          expect(gateway.connectCount, 0);
         } finally {
           container.dispose();
           gateway.dispose();
@@ -927,6 +1103,97 @@ void main() {
         }
       },
     );
+
+    testWidgets(
+      'pauseForLifecycle cancels in-flight joinViaBle from idle and clears isConnecting',
+      (tester) async {
+        final gate = Completer<void>();
+        final gateway = FakeP2pSyncGateway(
+          gate: gate,
+          joinResult: const Err(P2pConnectionFailed()),
+        );
+        final container = ProviderContainer(
+          overrides: [
+            p2pSyncGatewayProvider.overrideWithValue(gateway),
+            monotonicClockMsProvider.overrideWithValue(() => 1000),
+          ],
+        );
+
+        try {
+          final notifier = container.read(crowdSyncProvider.notifier);
+          final pendingJoin = notifier.joinViaBle('JOIN');
+          await tester.pump();
+
+          expect(container.read(crowdSyncProvider).role, CrowdSyncRole.idle);
+          expect(container.read(crowdSyncProvider).isConnecting, isTrue);
+
+          final cancelCountBeforePause = gateway.cancelJoinCount;
+          await notifier.pauseForLifecycle();
+          expect(gateway.cancelJoinCount, cancelCountBeforePause + 1);
+          expect(container.read(crowdSyncProvider).isConnecting, isFalse);
+
+          gate.complete();
+          expect(
+            await pendingJoin,
+            const Err<void, CrowdSyncFailure>(CalibrationTimeout()),
+          );
+          expect(container.read(crowdSyncProvider).isConnecting, isFalse);
+        } finally {
+          container.dispose();
+          gateway.dispose();
+        }
+      },
+    );
+
+    testWidgets(
+      'live bannerSessionProvider synced-field edit calls updateHostPayload without restarting advertising, while isMirrored edit is ignored',
+      (tester) async {
+        var monoMs = 1000;
+        final gateway = FakeP2pSyncGateway()
+          ..hostResult = const Ok<void, P2pSyncFailure>(null);
+        final container = ProviderContainer(
+          overrides: [
+            p2pSyncGatewayProvider.overrideWithValue(gateway),
+            monotonicClockMsProvider.overrideWithValue(() => monoMs),
+          ],
+        );
+
+        try {
+          final syncNotifier = container.read(crowdSyncProvider.notifier);
+          final bannerNotifier = container.read(bannerSessionProvider.notifier);
+
+          await syncNotifier.startHosting(
+            config: container.read(bannerSessionProvider),
+            customRoomCode: 'LIVE',
+          );
+          expect(gateway.startAdvertisingCount, 1);
+          expect(gateway.updatePayloadCount, 0);
+
+          // Non-synced field edit (isMirrored) must not trigger updateHostPayload
+          bannerNotifier.toggleMirror();
+          await tester.pump();
+          expect(gateway.updatePayloadCount, 0);
+          expect(gateway.startAdvertisingCount, 1);
+
+          // Synced field edit updates payload in place without restarting advertising
+          monoMs = 1200;
+          bannerNotifier.updateActiveCueText('GO TEAM');
+          await tester.pump();
+
+          expect(gateway.startAdvertisingCount, 1);
+          expect(gateway.updatePayloadCount, 1);
+          expect(gateway.lastEncodedPayload, isNotNull);
+          final decoded = (CrowdSyncPayloadCodec.decode(
+            gateway.lastEncodedPayload!,
+          ) as Ok<CrowdSyncQrFrame, CrowdSyncFailure>)
+              .value;
+          expect(decoded.text, 'GO TEAM');
+        } finally {
+          container.dispose();
+          gateway.dispose();
+        }
+      },
+    );
   });
 }
 
@@ -946,6 +1213,9 @@ final class _DelayedStopP2pGateway implements P2pSyncGateway {
   }
 
   @override
+  Future<void> updateHostPayload({required String encodedPayload}) async {}
+
+  @override
   Future<void> stopHostAdvertising() async {
     final gate = stopGate;
     if (gate != null && !gate.isCompleted) {
@@ -961,6 +1231,12 @@ final class _DelayedStopP2pGateway implements P2pSyncGateway {
   }) async {
     return const Err(P2pBleUnavailable());
   }
+
+  @override
+  Future<void> cancelJoin() async {}
+
+  @override
+  Future<int?> readNativeMonotonicClockMs() async => null;
 
   @override
   void dispose() {

@@ -17,6 +17,7 @@ import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
 import io.flutter.plugin.common.PluginRegistry
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
 import kotlin.math.max
 
 /**
@@ -46,6 +47,8 @@ class AudioPcmHandler(
     private var captureThread: Thread? = null
 
     private var pendingPermissionResult: MethodChannel.Result? = null
+    private var pendingPermissionGeneration = 0
+    private val sessionGeneration = AtomicInteger(0)
     private var isDisposed = false
 
     init {
@@ -57,6 +60,8 @@ class AudioPcmHandler(
         when (call.method) {
             "startPcmStream" -> startPcmStream(result)
             "stopPcmStream" -> {
+                cancelPendingPermission()
+                sessionGeneration.incrementAndGet()
                 stopCapture()
                 result.success(null)
             }
@@ -70,6 +75,8 @@ class AudioPcmHandler(
 
     override fun onCancel(arguments: Any?) {
         eventSink = null
+        cancelPendingPermission()
+        sessionGeneration.incrementAndGet()
         stopCapture()
     }
 
@@ -82,12 +89,22 @@ class AudioPcmHandler(
             return false
         }
         val pending = pendingPermissionResult ?: return true
+        val generation = pendingPermissionGeneration
         pendingPermissionResult = null
 
         if (isDisposed) {
             pending.error(
                 "audio_input_unavailable",
                 "Audio handler was released.",
+                null,
+            )
+            return true
+        }
+
+        if (generation != sessionGeneration.get()) {
+            pending.error(
+                "audio_input_unavailable",
+                "Microphone request was cancelled.",
                 null,
             )
             return true
@@ -104,7 +121,7 @@ class AudioPcmHandler(
             return true
         }
 
-        beginCapture(pending)
+        beginCapture(pending, generation)
         return true
     }
 
@@ -118,13 +135,21 @@ class AudioPcmHandler(
             return
         }
 
+        if (isRunning.get()) {
+            result.success(null)
+            return
+        }
+
+        cancelPendingPermission()
+        val generation = sessionGeneration.incrementAndGet()
+
         val hasPermission = ContextCompat.checkSelfPermission(
             activity,
             Manifest.permission.RECORD_AUDIO,
         ) == PackageManager.PERMISSION_GRANTED
 
         if (hasPermission) {
-            beginCapture(result)
+            beginCapture(result, generation)
             return
         }
 
@@ -137,12 +162,8 @@ class AudioPcmHandler(
             return
         }
 
-        pendingPermissionResult?.error(
-            "audio_input_unavailable",
-            "Superseded by a newer microphone request.",
-            null,
-        )
         pendingPermissionResult = result
+        pendingPermissionGeneration = generation
         ActivityCompat.requestPermissions(
             activity,
             arrayOf(Manifest.permission.RECORD_AUDIO),
@@ -150,8 +171,26 @@ class AudioPcmHandler(
         )
     }
 
+    private fun cancelPendingPermission() {
+        val pending = pendingPermissionResult ?: return
+        pendingPermissionResult = null
+        pending.error(
+            "audio_input_unavailable",
+            "Microphone request was cancelled.",
+            null,
+        )
+    }
+
     @SuppressLint("MissingPermission")
-    private fun beginCapture(result: MethodChannel.Result) {
+    private fun beginCapture(result: MethodChannel.Result, generation: Int) {
+        if (generation != sessionGeneration.get() || isDisposed) {
+            result.error(
+                "audio_input_unavailable",
+                "Microphone request was cancelled.",
+                null,
+            )
+            return
+        }
         if (isRunning.get()) {
             result.success(null)
             return
@@ -244,6 +283,17 @@ class AudioPcmHandler(
             return
         }
 
+        if (generation != sessionGeneration.get() || isDisposed) {
+            runCatching { record.stop() }
+            runCatching { record.release() }
+            result.error(
+                "audio_input_unavailable",
+                "Microphone request was cancelled.",
+                null,
+            )
+            return
+        }
+
         activeRecord = record
         isRunning.set(true)
 
@@ -252,7 +302,10 @@ class AudioPcmHandler(
                 val chunkBuffer = ShortArray(CHUNK_SIZE_SAMPLES)
                 var filled = 0
                 try {
-                    while (isRunning.get() && !isDisposed) {
+                    while (isRunning.get() &&
+                        !isDisposed &&
+                        generation == sessionGeneration.get()
+                    ) {
                         val readCount = record.read(
                             chunkBuffer,
                             filled,
@@ -273,19 +326,22 @@ class AudioPcmHandler(
                             }
                             filled = 0
                             mainHandler.post {
-                                if (isRunning.get() && !isDisposed) {
+                                if (isRunning.get() &&
+                                    !isDisposed &&
+                                    generation == sessionGeneration.get()
+                                ) {
                                     eventSink?.success(normalized)
                                 }
                             }
                         }
                     }
                 } finally {
-                    isRunning.set(false)
-                    runCatching { record.stop() }
-                    runCatching { record.release() }
                     if (activeRecord === record) {
+                        isRunning.set(false)
                         activeRecord = null
                     }
+                    runCatching { record.stop() }
+                    runCatching { record.release() }
                 }
             },
             "led-audio-pcm-capture",
@@ -311,6 +367,7 @@ class AudioPcmHandler(
             null,
         )
         pendingPermissionResult = null
+        sessionGeneration.incrementAndGet()
         eventSink = null
         stopCapture()
         captureThread?.let { thread ->

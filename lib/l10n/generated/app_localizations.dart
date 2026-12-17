@@ -398,6 +398,18 @@ abstract class AppLocalizations {
   /// **'Tap'**
   String get tapTempoAction;
 
+  /// No description provided for @beatMicPermissionNotice.
+  ///
+  /// In en, this message translates to:
+  /// **'Microphone access denied — Tap-Tempo is active'**
+  String get beatMicPermissionNotice;
+
+  /// No description provided for @openSettingsAction.
+  ///
+  /// In en, this message translates to:
+  /// **'Open Settings'**
+  String get openSettingsAction;
+
   /// No description provided for @syncHostMode.
   ///
   /// In en, this message translates to:
@@ -487,6 +499,36 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Synced and ready'**
   String get syncQrReady;
+
+  /// No description provided for @syncFailureBleUnavailable.
+  ///
+  /// In en, this message translates to:
+  /// **'Bluetooth unavailable — switched to Optical QR'**
+  String get syncFailureBleUnavailable;
+
+  /// No description provided for @syncFailureCameraPermissionDenied.
+  ///
+  /// In en, this message translates to:
+  /// **'Camera permission denied — enter the 4-character room code or enable Camera in Settings'**
+  String get syncFailureCameraPermissionDenied;
+
+  /// No description provided for @syncFailureInvalidQrPayload.
+  ///
+  /// In en, this message translates to:
+  /// **'Invalid QR code — scan a host QR from LED Studio'**
+  String get syncFailureInvalidQrPayload;
+
+  /// No description provided for @syncFailureUnsupportedProtocolVersion.
+  ///
+  /// In en, this message translates to:
+  /// **'Unsupported QR version — update the app on both phones'**
+  String get syncFailureUnsupportedProtocolVersion;
+
+  /// No description provided for @syncFailureCalibrationTimeout.
+  ///
+  /// In en, this message translates to:
+  /// **'Calibration timed out — move closer to the host and try again'**
+  String get syncFailureCalibrationTimeout;
 
   /// No description provided for @cancelAction.
   ///

@@ -65,13 +65,18 @@ class BleSyncHandler(
     // Host state
     private var gattServer: BluetoothGattServer? = null
     private var advertiser: BluetoothLeAdvertiser? = null
+    private var activeAdvertiseCallback: AdvertiseCallback? = null
     private var hostServiceUuid: UUID? = null
-    private var hostPayload: String = ""
+    @Volatile
+    private var hostPayloadBytes: ByteArray = ByteArray(0)
     private var hostPingCharacteristic: BluetoothGattCharacteristic? = null
     private var pendingHostResult: MethodChannel.Result? = null
     private var hostTimeoutRunnable: Runnable? = null
     private var pendingHostPermissionRoom: String? = null
     private var pendingHostPermissionPayload: String? = null
+    private var pendingHostPermissionGeneration = 0
+    @Volatile
+    private var hostStartGeneration = 0
     private var isHostNotificationInFlight = false
     private val pendingNotifications = ArrayDeque<Pair<BluetoothDevice, ByteArray>>()
 
@@ -103,11 +108,28 @@ class BleSyncHandler(
             }
             when (call.method) {
                 "startHostAdvertising" -> handleStartHostAdvertising(call, result)
+                "updateHostPayload" -> {
+                    val payload = call.argument<String>("payload")
+                    if (payload == null) {
+                        result.error("ble_connection_failed", "Missing payload.", null)
+                    } else {
+                        hostPayloadBytes = payload.toByteArray(Charsets.UTF_8)
+                        result.success(null)
+                    }
+                }
                 "stopHostAdvertising" -> {
                     stopHostInternal(pendingErrorCode = null, pendingErrorMessage = null)
                     result.success(null)
                 }
                 "connectAndSampleBle" -> handleConnectAndSampleBle(call, result)
+                "cancelJoin" -> {
+                    stopJoinInternal(
+                        errorCode = "ble_connection_failed",
+                        errorMessage = "BLE join cancelled.",
+                    )
+                    result.success(null)
+                }
+                "getMonotonicClockMs" -> result.success(monotonicMs())
                 else -> result.notImplemented()
             }
         }
@@ -122,10 +144,11 @@ class BleSyncHandler(
             REQUEST_CODE_BLE_HOST -> {
                 val room = pendingHostPermissionRoom
                 val payload = pendingHostPermissionPayload
+                val generation = pendingHostPermissionGeneration
                 pendingHostPermissionRoom = null
                 pendingHostPermissionPayload = null
 
-                if (pendingHostResult == null || isDisposed) {
+                if (pendingHostResult == null || isDisposed || generation != hostStartGeneration) {
                     return true
                 }
                 val allGranted = grantResults.isNotEmpty() &&
@@ -137,7 +160,7 @@ class BleSyncHandler(
                     )
                     return true
                 }
-                startHostGattAndAdvertise(room, payload)
+                startHostGattAndAdvertise(room, payload, generation)
                 return true
             }
 
@@ -191,9 +214,10 @@ class BleSyncHandler(
             return
         }
 
+        val generation = ++hostStartGeneration
         pendingHostResult = result
         val timeout = Runnable {
-            if (pendingHostResult != null) {
+            if (generation == hostStartGeneration && pendingHostResult != null) {
                 val currentAdapter = bluetoothManager?.adapter
                 val code = if (currentAdapter != null && currentAdapter.isEnabled) {
                     "ble_connection_failed"
@@ -220,6 +244,7 @@ class BleSyncHandler(
             }
             pendingHostPermissionRoom = roomCode
             pendingHostPermissionPayload = payload
+            pendingHostPermissionGeneration = generation
             ActivityCompat.requestPermissions(
                 activity,
                 requiredPermissions,
@@ -228,11 +253,14 @@ class BleSyncHandler(
             return
         }
 
-        startHostGattAndAdvertise(roomCode, payload)
+        startHostGattAndAdvertise(roomCode, payload, generation)
     }
 
     @SuppressLint("MissingPermission")
-    private fun startHostGattAndAdvertise(roomCode: String, payload: String) {
+    private fun startHostGattAndAdvertise(roomCode: String, payload: String, generation: Int) {
+        if (isDisposed || generation != hostStartGeneration) {
+            return
+        }
         val adapter = checkBleAdapterOrNull()
         if (adapter == null) {
             stopHostInternal(
@@ -262,13 +290,13 @@ class BleSyncHandler(
 
         val serviceUuid = serviceUUID(roomCode)
         hostServiceUuid = serviceUuid
-        hostPayload = payload
+        hostPayloadBytes = payload.toByteArray(Charsets.UTF_8)
         advertiser = bleAdvertiser
         isHostNotificationInFlight = false
         pendingNotifications.clear()
 
         val server = try {
-            manager.openGattServer(activity.applicationContext, gattServerCallback)
+            manager.openGattServer(activity.applicationContext, createGattServerCallback(generation))
         } catch (se: SecurityException) {
             stopHostInternal(
                 pendingErrorCode = "ble_unavailable",
@@ -331,7 +359,8 @@ class BleSyncHandler(
     }
 
     @SuppressLint("MissingPermission")
-    private fun beginBleAdvertising(serviceUuid: UUID) {
+    private fun beginBleAdvertising(serviceUuid: UUID, expectedGeneration: Int) {
+        if (isDisposed || expectedGeneration != hostStartGeneration) return
         val bleAdvertiser = advertiser ?: return
         val settings = AdvertiseSettings.Builder()
             .setAdvertiseMode(AdvertiseSettings.ADVERTISE_MODE_LOW_LATENCY)
@@ -346,8 +375,11 @@ class BleSyncHandler(
             .addServiceUuid(ParcelUuid(serviceUuid))
             .build()
 
+        val callback = createAdvertiseCallback(expectedGeneration)
+        activeAdvertiseCallback = callback
+
         try {
-            bleAdvertiser.startAdvertising(settings, data, advertiseCallback)
+            bleAdvertiser.startAdvertising(settings, data, callback)
         } catch (se: SecurityException) {
             stopHostInternal(
                 pendingErrorCode = "ble_unavailable",
@@ -361,143 +393,60 @@ class BleSyncHandler(
         }
     }
 
-    private val advertiseCallback = object : AdvertiseCallback() {
-        override fun onStartSuccess(settingsInEffect: AdvertiseSettings?) {
-            mainHandler.post {
-                if (pendingHostResult != null) {
-                    completeHostSuccess()
+    private fun createAdvertiseCallback(expectedGeneration: Int): AdvertiseCallback =
+        object : AdvertiseCallback() {
+            override fun onStartSuccess(settingsInEffect: AdvertiseSettings?) {
+                mainHandler.post {
+                    val gen = expectedGeneration
+                    if (isDisposed || gen != hostStartGeneration) return@post
+                    if (pendingHostResult != null) {
+                        completeHostSuccess()
+                    }
                 }
             }
-        }
 
-        override fun onStartFailure(errorCode: Int) {
-            mainHandler.post {
-                stopHostInternal(
-                    pendingErrorCode = "ble_connection_failed",
-                    pendingErrorMessage = "BLE advertising failed to start (code $errorCode).",
-                )
-            }
-        }
-    }
-
-    private val gattServerCallback = object : BluetoothGattServerCallback() {
-        @SuppressLint("MissingPermission")
-        override fun onServiceAdded(status: Int, service: BluetoothGattService?) {
-            mainHandler.post {
-                if (pendingHostResult == null) return@post
-                if (status != BluetoothGatt.GATT_SUCCESS) {
+            override fun onStartFailure(errorCode: Int) {
+                mainHandler.post {
+                    val gen = expectedGeneration
+                    if (isDisposed || gen != hostStartGeneration) return@post
                     stopHostInternal(
                         pendingErrorCode = "ble_connection_failed",
-                        pendingErrorMessage = "Failed to add GATT service (status $status).",
-                    )
-                    return@post
-                }
-                val uuid = hostServiceUuid ?: return@post
-                beginBleAdvertising(uuid)
-            }
-        }
-
-        @SuppressLint("MissingPermission")
-        override fun onCharacteristicReadRequest(
-            device: BluetoothDevice,
-            requestId: Int,
-            offset: Int,
-            characteristic: BluetoothGattCharacteristic,
-        ) {
-            if (characteristic.uuid != PAYLOAD_CHARACTERISTIC_UUID) {
-                runCatching {
-                    gattServer?.sendResponse(
-                        device,
-                        requestId,
-                        BluetoothGatt.GATT_REQUEST_NOT_SUPPORTED,
-                        offset,
-                        null,
+                        pendingErrorMessage = "BLE advertising failed to start (code $errorCode).",
                     )
                 }
-                return
-            }
-            val data = hostPayload.toByteArray(Charsets.UTF_8)
-            if (offset < 0 || offset > data.size) {
-                runCatching {
-                    gattServer?.sendResponse(
-                        device,
-                        requestId,
-                        BluetoothGatt.GATT_INVALID_OFFSET,
-                        offset,
-                        null,
-                    )
-                }
-                return
-            }
-            val slice = data.copyOfRange(offset, data.size)
-            runCatching {
-                gattServer?.sendResponse(
-                    device,
-                    requestId,
-                    BluetoothGatt.GATT_SUCCESS,
-                    offset,
-                    slice,
-                )
             }
         }
 
-        @SuppressLint("MissingPermission")
-        override fun onDescriptorReadRequest(
-            device: BluetoothDevice,
-            requestId: Int,
-            offset: Int,
-            descriptor: BluetoothGattDescriptor,
-        ) {
-            val responseStatus = if (descriptor.uuid == CCCD_UUID) {
-                BluetoothGatt.GATT_SUCCESS
-            } else {
-                BluetoothGatt.GATT_REQUEST_NOT_SUPPORTED
-            }
-            runCatching {
-                gattServer?.sendResponse(
-                    device,
-                    requestId,
-                    responseStatus,
-                    offset,
-                    BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE,
-                )
-            }
-        }
-
-        @SuppressLint("MissingPermission")
-        override fun onDescriptorWriteRequest(
-            device: BluetoothDevice,
-            requestId: Int,
-            descriptor: BluetoothGattDescriptor,
-            preparedWrite: Boolean,
-            responseNeeded: Boolean,
-            offset: Int,
-            value: ByteArray?,
-        ) {
-            if (responseNeeded) {
-                val status = if (descriptor.uuid == CCCD_UUID) {
-                    BluetoothGatt.GATT_SUCCESS
-                } else {
-                    BluetoothGatt.GATT_REQUEST_NOT_SUPPORTED
-                }
-                runCatching {
-                    gattServer?.sendResponse(device, requestId, status, offset, value)
+    private fun createGattServerCallback(expectedGeneration: Int): BluetoothGattServerCallback =
+        object : BluetoothGattServerCallback() {
+            @SuppressLint("MissingPermission")
+            override fun onServiceAdded(status: Int, service: BluetoothGattService?) {
+                mainHandler.post {
+                    val gen = expectedGeneration
+                    if (isDisposed || gen != hostStartGeneration || pendingHostResult == null) {
+                        return@post
+                    }
+                    if (status != BluetoothGatt.GATT_SUCCESS) {
+                        stopHostInternal(
+                            pendingErrorCode = "ble_connection_failed",
+                            pendingErrorMessage = "Failed to add GATT service (status $status).",
+                        )
+                        return@post
+                    }
+                    val uuid = hostServiceUuid ?: return@post
+                    beginBleAdvertising(uuid, gen)
                 }
             }
-        }
 
-        @SuppressLint("MissingPermission")
-        override fun onCharacteristicWriteRequest(
-            device: BluetoothDevice,
-            requestId: Int,
-            characteristic: BluetoothGattCharacteristic,
-            preparedWrite: Boolean,
-            responseNeeded: Boolean,
-            offset: Int,
-            value: ByteArray?,
-        ) {
-            if (characteristic.uuid != PING_CHARACTERISTIC_UUID) {
-                if (responseNeeded) {
+            @SuppressLint("MissingPermission")
+            override fun onCharacteristicReadRequest(
+                device: BluetoothDevice,
+                requestId: Int,
+                offset: Int,
+                characteristic: BluetoothGattCharacteristic,
+            ) {
+                if (isDisposed || expectedGeneration != hostStartGeneration) return
+                if (characteristic.uuid != PAYLOAD_CHARACTERISTIC_UUID) {
                     runCatching {
                         gattServer?.sendResponse(
                             device,
@@ -507,44 +456,142 @@ class BleSyncHandler(
                             null,
                         )
                     }
+                    return
                 }
-                return
-            }
-
-            val t2 = monotonicMs()
-            val roundByte: Byte = if (value != null && value.isNotEmpty()) value[0] else 0
-            if (responseNeeded) {
+                val data = hostPayloadBytes
+                if (offset < 0 || offset > data.size) {
+                    runCatching {
+                        gattServer?.sendResponse(
+                            device,
+                            requestId,
+                            BluetoothGatt.GATT_INVALID_OFFSET,
+                            offset,
+                            null,
+                        )
+                    }
+                    return
+                }
+                val slice = data.copyOfRange(offset, data.size)
                 runCatching {
                     gattServer?.sendResponse(
                         device,
                         requestId,
                         BluetoothGatt.GATT_SUCCESS,
                         offset,
-                        value,
+                        slice,
                     )
                 }
             }
 
-            val t3 = monotonicMs()
-            val packet = ByteBuffer.allocate(PING_RESPONSE_BYTES)
-                .order(ByteOrder.BIG_ENDIAN)
-                .put(roundByte)
-                .putLong(t2)
-                .putLong(t3)
-                .array()
+            @SuppressLint("MissingPermission")
+            override fun onDescriptorReadRequest(
+                device: BluetoothDevice,
+                requestId: Int,
+                offset: Int,
+                descriptor: BluetoothGattDescriptor,
+            ) {
+                if (isDisposed || expectedGeneration != hostStartGeneration) return
+                val responseStatus = if (descriptor.uuid == CCCD_UUID) {
+                    BluetoothGatt.GATT_SUCCESS
+                } else {
+                    BluetoothGatt.GATT_REQUEST_NOT_SUPPORTED
+                }
+                runCatching {
+                    gattServer?.sendResponse(
+                        device,
+                        requestId,
+                        responseStatus,
+                        offset,
+                        BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE,
+                    )
+                }
+            }
 
-            mainHandler.post {
-                enqueueHostNotification(device, packet)
+            @SuppressLint("MissingPermission")
+            override fun onDescriptorWriteRequest(
+                device: BluetoothDevice,
+                requestId: Int,
+                descriptor: BluetoothGattDescriptor,
+                preparedWrite: Boolean,
+                responseNeeded: Boolean,
+                offset: Int,
+                value: ByteArray?,
+            ) {
+                if (isDisposed || expectedGeneration != hostStartGeneration) return
+                if (responseNeeded) {
+                    val status = if (descriptor.uuid == CCCD_UUID) {
+                        BluetoothGatt.GATT_SUCCESS
+                    } else {
+                        BluetoothGatt.GATT_REQUEST_NOT_SUPPORTED
+                    }
+                    runCatching {
+                        gattServer?.sendResponse(device, requestId, status, offset, value)
+                    }
+                }
+            }
+
+            @SuppressLint("MissingPermission")
+            override fun onCharacteristicWriteRequest(
+                device: BluetoothDevice,
+                requestId: Int,
+                characteristic: BluetoothGattCharacteristic,
+                preparedWrite: Boolean,
+                responseNeeded: Boolean,
+                offset: Int,
+                value: ByteArray?,
+            ) {
+                if (isDisposed || expectedGeneration != hostStartGeneration) return
+                if (characteristic.uuid != PING_CHARACTERISTIC_UUID) {
+                    if (responseNeeded) {
+                        runCatching {
+                            gattServer?.sendResponse(
+                                device,
+                                requestId,
+                                BluetoothGatt.GATT_REQUEST_NOT_SUPPORTED,
+                                offset,
+                                null,
+                            )
+                        }
+                    }
+                    return
+                }
+
+                val t2 = monotonicMs()
+                val roundByte: Byte = if (value != null && value.isNotEmpty()) value[0] else 0
+                if (responseNeeded) {
+                    runCatching {
+                        gattServer?.sendResponse(
+                            device,
+                            requestId,
+                            BluetoothGatt.GATT_SUCCESS,
+                            offset,
+                            value,
+                        )
+                    }
+                }
+
+                val t3 = monotonicMs()
+                val packet = ByteBuffer.allocate(PING_RESPONSE_BYTES)
+                    .order(ByteOrder.BIG_ENDIAN)
+                    .put(roundByte)
+                    .putLong(t2)
+                    .putLong(t3)
+                    .array()
+
+                mainHandler.post {
+                    if (isDisposed || expectedGeneration != hostStartGeneration) return@post
+                    enqueueHostNotification(device, packet)
+                }
+            }
+
+            override fun onNotificationSent(device: BluetoothDevice, status: Int) {
+                mainHandler.post {
+                    if (isDisposed || expectedGeneration != hostStartGeneration) return@post
+                    isHostNotificationInFlight = false
+                    flushHostNotifications()
+                }
             }
         }
-
-        override fun onNotificationSent(device: BluetoothDevice, status: Int) {
-            mainHandler.post {
-                isHostNotificationInFlight = false
-                flushHostNotifications()
-            }
-        }
-    }
 
     private fun enqueueHostNotification(device: BluetoothDevice, packet: ByteArray) {
         if (isDisposed || gattServer == null || hostPingCharacteristic == null) return
@@ -598,14 +645,19 @@ class BleSyncHandler(
 
     @SuppressLint("MissingPermission")
     private fun stopHostInternal(pendingErrorCode: String?, pendingErrorMessage: String?) {
+        hostStartGeneration += 1
         hostTimeoutRunnable?.let { mainHandler.removeCallbacks(it) }
         hostTimeoutRunnable = null
         pendingHostPermissionRoom = null
         pendingHostPermissionPayload = null
         isHostNotificationInFlight = false
         pendingNotifications.clear()
+        hostPayloadBytes = ByteArray(0)
 
-        advertiser?.let { runCatching { it.stopAdvertising(advertiseCallback) } }
+        activeAdvertiseCallback?.let { callback ->
+            advertiser?.let { runCatching { it.stopAdvertising(callback) } }
+        }
+        activeAdvertiseCallback = null
         advertiser = null
 
         gattServer?.let { server ->
@@ -1265,7 +1317,7 @@ class BleSyncHandler(
         private val CCCD_UUID: UUID =
             UUID.fromString("00002902-0000-1000-8000-00805f9b34fb")
 
-        private fun monotonicMs(): Long = SystemClock.elapsedRealtime()
+        private fun monotonicMs(): Long = SystemClock.uptimeMillis()
 
         internal fun serviceUUID(roomCode: String): UUID {
             val normalized = roomCode.trim().uppercase(Locale.US).toByteArray(Charsets.UTF_8)

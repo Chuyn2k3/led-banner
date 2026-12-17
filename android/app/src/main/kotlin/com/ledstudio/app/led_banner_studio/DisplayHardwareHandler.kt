@@ -1,8 +1,11 @@
 package com.ledstudio.app.led_banner_studio
 
 import android.app.Activity
+import android.content.Intent
+import android.net.Uri
 import android.os.Handler
 import android.os.Looper
+import android.provider.Settings
 import android.view.WindowManager
 import io.flutter.plugin.common.BinaryMessenger
 import io.flutter.plugin.common.MethodCall
@@ -32,6 +35,7 @@ class DisplayHardwareHandler(
         when (call.method) {
             "enterStageMaxBrightnessAndWakelock" -> enterStageMaxBrightnessAndWakelock(result)
             "restoreBrightnessAndReleaseWakelock" -> restoreBrightnessAndReleaseWakelock(result)
+            "openAppSettings" -> openAppSettings(result)
             else -> result.notImplemented()
         }
     }
@@ -58,6 +62,19 @@ class DisplayHardwareHandler(
     private fun restoreBrightnessAndReleaseWakelock(result: MethodChannel.Result) {
         runOnUiThread {
             restoreOnMainThread()
+            result.success(null)
+        }
+    }
+
+    private fun openAppSettings(result: MethodChannel.Result) {
+        runOnUiThread {
+            runCatching {
+                val intent = Intent(
+                    Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                    Uri.parse("package:${activity.packageName}"),
+                ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                activity.startActivity(intent)
+            }
             result.success(null)
         }
     }

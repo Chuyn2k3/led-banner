@@ -31,8 +31,9 @@ class _LedStudioAppState extends ConsumerState<LedStudioApp>
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.inactive ||
-        state == AppLifecycleState.paused) {
+    if (state == AppLifecycleState.paused ||
+        state == AppLifecycleState.hidden ||
+        state == AppLifecycleState.detached) {
       unawaited(_beatNotifier.pauseForLifecycle());
       unawaited(_syncNotifier.pauseForLifecycle());
     } else if (state == AppLifecycleState.resumed) {

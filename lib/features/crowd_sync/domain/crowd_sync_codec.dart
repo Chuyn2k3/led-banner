@@ -4,22 +4,38 @@ import 'package:led_banner_studio/core/result/result.dart';
 import 'package:led_banner_studio/features/crowd_sync/domain/crowd_sync_models.dart';
 
 abstract final class CrowdSyncPayloadCodec {
+  static const int minTotalSlots = 2;
+  static const int maxTotalSlots = 8;
+  static const int minMatrixRows = 10;
+  static const int maxMatrixRows = 48;
+  static const double minVelocityDpPerSec = 40;
+  static const double maxVelocityDpPerSec = 500;
+  static const int maxTextLength = 512;
+  static const int maxColorArgb = 0xFFFFFFFF;
+  static const int roomCodeLength = 4;
+  static final RegExp _roomCodePattern = RegExp(r'^[A-Z0-9]{4}$');
+
   static String encode(CrowdSyncQrFrame frame) {
-    final safeVelocity =
-        frame.velocityDpPerSec.isFinite && frame.velocityDpPerSec > 0
-            ? frame.velocityDpPerSec
-            : 220.0;
+    final safeVelocity = frame.velocityDpPerSec.isFinite &&
+            frame.velocityDpPerSec > 0
+        ? frame.velocityDpPerSec.clamp(minVelocityDpPerSec, maxVelocityDpPerSec)
+        : 220.0;
+    final safeText = frame.text.length > maxTextLength
+        ? frame.text.substring(0, maxTextLength)
+        : frame.text;
+    final safeRows = frame.matrixRows.clamp(minMatrixRows, maxMatrixRows);
+    final safeColor = frame.primaryColorArgb.clamp(0, maxColorArgb);
 
     return jsonEncode(<String, Object?>{
       'v': frame.protocolVersion,
-      'r': frame.roomCode.trim(),
-      'txt': frame.text,
-      'n': frame.totalSlots,
-      't0': frame.sessionStartHostMs,
-      'now': frame.hostNowMs,
+      'r': frame.roomCode.trim().toUpperCase(),
+      'txt': safeText,
+      'n': frame.totalSlots.clamp(minTotalSlots, maxTotalSlots),
+      't0': frame.sessionStartHostMs < 0 ? 0 : frame.sessionStartHostMs,
+      'now': frame.hostNowMs < 0 ? 0 : frame.hostNowMs,
       'spd': safeVelocity,
-      'rows': frame.matrixRows,
-      'col': frame.primaryColorArgb,
+      'rows': safeRows,
+      'col': safeColor,
     });
   }
 
@@ -47,28 +63,30 @@ abstract final class CrowdSyncPayloadCodec {
     if (rawRoom is! String) {
       return const Err(InvalidQrPayload());
     }
-    final roomCode = rawRoom.trim();
-    if (roomCode.isEmpty || roomCode.length > 12) {
+    final roomCode = rawRoom.trim().toUpperCase();
+    if (!_roomCodePattern.hasMatch(roomCode)) {
       return const Err(InvalidQrPayload());
     }
 
     final text = decoded['txt'];
-    if (text is! String) {
+    if (text is! String || text.length > maxTextLength) {
       return const Err(InvalidQrPayload());
     }
 
     final totalSlots = decoded['n'];
-    if (totalSlots is! int || totalSlots < 2 || totalSlots > 8) {
+    if (totalSlots is! int ||
+        totalSlots < minTotalSlots ||
+        totalSlots > maxTotalSlots) {
       return const Err(InvalidQrPayload());
     }
 
     final sessionStartHostMs = decoded['t0'];
-    if (sessionStartHostMs is! int) {
+    if (sessionStartHostMs is! int || sessionStartHostMs < 0) {
       return const Err(InvalidQrPayload());
     }
 
     final hostNowMs = decoded['now'];
-    if (hostNowMs is! int) {
+    if (hostNowMs is! int || hostNowMs < 0) {
       return const Err(InvalidQrPayload());
     }
 
@@ -77,17 +95,23 @@ abstract final class CrowdSyncPayloadCodec {
       return const Err(InvalidQrPayload());
     }
     final velocityDpPerSec = rawSpeed.toDouble();
-    if (!velocityDpPerSec.isFinite || velocityDpPerSec <= 0) {
+    if (!velocityDpPerSec.isFinite ||
+        velocityDpPerSec < minVelocityDpPerSec ||
+        velocityDpPerSec > maxVelocityDpPerSec) {
       return const Err(InvalidQrPayload());
     }
 
     final matrixRows = decoded['rows'];
-    if (matrixRows is! int || matrixRows < 8 || matrixRows > 64) {
+    if (matrixRows is! int ||
+        matrixRows < minMatrixRows ||
+        matrixRows > maxMatrixRows) {
       return const Err(InvalidQrPayload());
     }
 
     final primaryColorArgb = decoded['col'];
-    if (primaryColorArgb is! int) {
+    if (primaryColorArgb is! int ||
+        primaryColorArgb < 0 ||
+        primaryColorArgb > maxColorArgb) {
       return const Err(InvalidQrPayload());
     }
 

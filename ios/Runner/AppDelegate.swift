@@ -116,6 +116,14 @@ private final class DisplayHardwareHandler {
         result(nil)
       }
 
+    case "openAppSettings":
+      DispatchQueue.main.async {
+        if let url = URL(string: UIApplication.openSettingsURLString) {
+          UIApplication.shared.open(url, options: [:]) { _ in }
+        }
+        result(nil)
+      }
+
     default:
       result(FlutterMethodNotImplemented)
     }
@@ -145,6 +153,7 @@ private final class AudioPcmHandler: NSObject, FlutterStreamHandler {
   private var audioEngine: AVAudioEngine?
   private var isRunning = false
   private var sampleBuffer: [Double] = []
+  private var permissionGeneration = 0
 
   init(messenger: FlutterBinaryMessenger) {
     methodChannel = FlutterMethodChannel(
@@ -201,6 +210,9 @@ private final class AudioPcmHandler: NSObject, FlutterStreamHandler {
   }
 
   private func startPcmStream(result: @escaping FlutterResult) {
+    permissionGeneration += 1
+    let generation = permissionGeneration
+
     if AVCaptureDevice.authorizationStatus(for: .audio) == .restricted {
       result(
         FlutterError(
@@ -234,6 +246,16 @@ private final class AudioPcmHandler: NSObject, FlutterStreamHandler {
               FlutterError(
                 code: "audio_input_unavailable",
                 message: "Audio handler was released.",
+                details: nil
+              )
+            )
+            return
+          }
+          if generation != self.permissionGeneration {
+            result(
+              FlutterError(
+                code: "audio_input_unavailable",
+                message: "Microphone request was cancelled.",
                 details: nil
               )
             )
@@ -407,6 +429,7 @@ private final class AudioPcmHandler: NSObject, FlutterStreamHandler {
   }
 
   private func stopCaptureIdempotent() {
+    permissionGeneration += 1
     if let engine = audioEngine {
       engine.inputNode.removeTap(onBus: 0)
       engine.stop()
@@ -446,6 +469,10 @@ private final class BleSyncHandler: NSObject,
   private var pendingHostResult: FlutterResult?
   private var hostTimeoutWorkItem: DispatchWorkItem?
   private var pendingNotifyPackets: [(Data, CBCentral)] = []
+  private var hostStartGeneration = 0
+  private var pendingHostGeneration = 0
+  private var hasIssuedAddService = false
+  private var hasIssuedStartAdvertising = false
 
   // Guest state
   private var centralManager: CBCentralManager?
@@ -497,12 +524,40 @@ private final class BleSyncHandler: NSObject,
       case "startHostAdvertising":
         self.handleStartHostAdvertising(arguments: call.arguments, result: result)
 
+      case "updateHostPayload":
+        guard let args = call.arguments as? [String: Any],
+              let payload = args["payload"] as? String else {
+          result(
+            FlutterError(
+              code: "ble_connection_failed",
+              message: "Missing payload.",
+              details: nil
+            )
+          )
+          return
+        }
+        self.hostPayload = payload
+        result(nil)
+
       case "stopHostAdvertising":
         self.stopHostInternal()
         result(nil)
 
       case "connectAndSampleBle":
         self.handleConnectAndSampleBle(arguments: call.arguments, result: result)
+
+      case "cancelJoin":
+        self.stopJoinInternal(
+          error: FlutterError(
+            code: "ble_connection_failed",
+            message: "BLE join cancelled.",
+            details: nil
+          )
+        )
+        result(nil)
+
+      case "getMonotonicClockMs":
+        result(Self.monotonicMs())
 
       default:
         result(FlutterMethodNotImplemented)
@@ -540,13 +595,18 @@ private final class BleSyncHandler: NSObject,
 
     stopHostInternal()
 
+    hostStartGeneration += 1
+    let expectedGeneration = hostStartGeneration
+    pendingHostGeneration = expectedGeneration
     hostRoomCode = roomCode
     hostPayload = payload
     hostServiceUUID = Self.serviceUUID(for: roomCode)
     pendingHostResult = result
 
     let timeoutItem = DispatchWorkItem { [weak self] in
-      guard let self, self.pendingHostResult != nil else { return }
+      guard let self,
+            self.pendingHostResult != nil,
+            self.hostStartGeneration == expectedGeneration else { return }
       let state = self.peripheralManager?.state ?? .unknown
       let code = state == .poweredOn ? "ble_connection_failed" : "ble_unavailable"
       self.completeHostResult(
@@ -573,9 +633,12 @@ private final class BleSyncHandler: NSObject,
   }
 
   private func stopHostInternal() {
+    hostStartGeneration += 1
     hostTimeoutWorkItem?.cancel()
     hostTimeoutWorkItem = nil
     pendingNotifyPackets.removeAll()
+    hasIssuedAddService = false
+    hasIssuedStartAdvertising = false
 
     if let manager = peripheralManager {
       if manager.isAdvertising {
@@ -608,7 +671,7 @@ private final class BleSyncHandler: NSObject,
   }
 
   private func processPeripheralManagerState(_ peripheral: CBPeripheralManager) {
-    guard pendingHostResult != nil else { return }
+    guard pendingHostResult != nil, pendingHostGeneration == hostStartGeneration else { return }
 
     switch peripheral.state {
     case .poweredOn:
@@ -632,6 +695,8 @@ private final class BleSyncHandler: NSObject,
       service.characteristics = [payloadChar, pingChar]
 
       hostPingCharacteristic = pingChar
+      hasIssuedAddService = true
+      hasIssuedStartAdvertising = false
       peripheral.add(service)
 
     case .unauthorized, .unsupported, .poweredOff:
@@ -662,7 +727,14 @@ private final class BleSyncHandler: NSObject,
   }
 
   func peripheralManager(_ peripheral: CBPeripheralManager, didAdd service: CBService, error: Error?) {
-    guard pendingHostResult != nil else { return }
+    let expectedGeneration = pendingHostGeneration
+    guard pendingHostResult != nil,
+          expectedGeneration == hostStartGeneration,
+          hasIssuedAddService,
+          service.uuid == hostServiceUUID else {
+      return
+    }
+    hasIssuedAddService = false
     if let error {
       completeHostResult(
         with: FlutterError(
@@ -674,6 +746,7 @@ private final class BleSyncHandler: NSObject,
       return
     }
     guard let serviceUUID = hostServiceUUID else { return }
+    hasIssuedStartAdvertising = true
     peripheral.startAdvertising([
       CBAdvertisementDataServiceUUIDsKey: [serviceUUID],
       CBAdvertisementDataLocalNameKey: "LED-\(hostRoomCode)",
@@ -681,7 +754,13 @@ private final class BleSyncHandler: NSObject,
   }
 
   func peripheralManagerDidStartAdvertising(_ peripheral: CBPeripheralManager, error: Error?) {
-    guard pendingHostResult != nil else { return }
+    let expectedGeneration = pendingHostGeneration
+    guard pendingHostResult != nil,
+          expectedGeneration == hostStartGeneration,
+          hasIssuedStartAdvertising else {
+      return
+    }
+    hasIssuedStartAdvertising = false
     if let error {
       completeHostResult(
         with: FlutterError(

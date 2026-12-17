@@ -97,9 +97,11 @@ class BannerSessionNotifier extends Notifier<BannerConfig> {
   }
 
   void setCustomVelocity(double velocityDpPerSec) {
+    final safeVelocity =
+        velocityDpPerSec.isFinite ? velocityDpPerSec.clamp(40.0, 500.0) : 220.0;
     state = state.copyWith(
       distancePreset: DistancePreset.custom,
-      customVelocityDpPerSec: velocityDpPerSec,
+      customVelocityDpPerSec: safeVelocity,
     );
   }
 
@@ -120,7 +122,7 @@ class BannerSessionNotifier extends Notifier<BannerConfig> {
   void setCustomMatrixRows(int rows) {
     state = state.copyWith(
       distancePreset: DistancePreset.custom,
-      customMatrixRows: rows,
+      customMatrixRows: rows.clamp(10, 48),
     );
   }
 }

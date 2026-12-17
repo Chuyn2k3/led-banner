@@ -190,10 +190,23 @@ final class BeatDetectorEngine {
     return _beatLevel;
   }
 
-  /// Advances the beat envelope decay by one frame step and returns the
-  /// updated level, snapping to `0.0` below `0.01`.
+  /// Advances the beat envelope decay by one 60 fps reference frame step
+  /// (`16.667ms`) and returns the updated level, snapping to `0.0` below
+  /// `0.01`.
   double stepDecay() {
     final decayed = _beatLevel * decayFactor;
+    return _beatLevel = decayed < 0.01 ? 0.0 : decayed;
+  }
+
+  /// Advances the beat envelope decay by [elapsedMs] of wall/monotonic time,
+  /// normalizing [decayFactor] to a 60 fps reference so 120 Hz and 60 Hz
+  /// renderers decay at the same physical rate.
+  double stepDecayForElapsed({required double elapsedMs}) {
+    if (!elapsedMs.isFinite || elapsedMs <= 0) {
+      return _beatLevel;
+    }
+    final referenceSteps = elapsedMs / (1000.0 / 60.0);
+    final decayed = _beatLevel * math.pow(decayFactor, referenceSteps);
     return _beatLevel = decayed < 0.01 ? 0.0 : decayed;
   }
 

@@ -6,12 +6,14 @@ abstract final class ClockOffsetEstimator {
     List<BleTimePingSample> samples,
   ) {
     final valid = samples.where((sample) => sample.rttMs >= 0).toList();
-    if (valid.length < 3) {
+    if (valid.length < 5) {
       return const Err(CalibrationTimeout());
     }
 
     valid.sort((a, b) => a.rttMs.compareTo(b.rttMs));
-    final kept = valid.length >= 5 ? valid.take(valid.length - 2) : valid;
+    // Protocol requires exactly 5 valid ping rounds: drop the 2 worst RTT
+    // outliers and average the remaining 3 samples.
+    final kept = valid.take(3);
 
     var sum = 0.0;
     var count = 0;

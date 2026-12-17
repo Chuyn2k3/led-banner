@@ -92,7 +92,7 @@ void main() {
         );
         expect(
           platformCalls[3].arguments,
-          ['DeviceOrientation.portraitUp'],
+          const <String>[],
         );
       },
     );
@@ -131,6 +131,39 @@ void main() {
             DisplayHardwareFailure('stage_restore_failed'),
           ),
         );
+      },
+    );
+
+    test(
+      'openAppSettings invokes native channel and tolerates MissingPluginException and PlatformException',
+      () async {
+        final messenger =
+            TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+        final calls = <MethodCall>[];
+
+        messenger.setMockMethodCallHandler(displayChannel, (call) async {
+          calls.add(call);
+          return null;
+        });
+        addTearDown(
+          () => messenger.setMockMethodCallHandler(displayChannel, null),
+        );
+
+        final gateway = SystemDisplayHardwareGateway();
+        await gateway.openAppSettings();
+        expect(calls.map((c) => c.method), ['openAppSettings']);
+
+        messenger.setMockMethodCallHandler(
+          displayChannel,
+          (call) => throw MissingPluginException('missing'),
+        );
+        await gateway.openAppSettings();
+
+        messenger.setMockMethodCallHandler(
+          displayChannel,
+          (call) => throw PlatformException(code: 'unavailable'),
+        );
+        await gateway.openAppSettings();
       },
     );
   });

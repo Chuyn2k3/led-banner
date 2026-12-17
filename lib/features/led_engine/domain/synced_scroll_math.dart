@@ -56,6 +56,7 @@ abstract final class SyncedScrollMath {
     required double repeatWidthCells,
     required double repeatHeightCells,
     required int matrixRows,
+    double? viewportAspectRatio,
   }) {
     final rawElapsedSec = (timing.readMonoMs() +
             timing.clockOffsetMs -
@@ -66,14 +67,23 @@ abstract final class SyncedScrollMath {
         velocityCellsPerSec.isFinite ? velocityCellsPerSec : 0.0;
     final motionCells = safeVelocity * elapsedSec;
     final safeSlot = timing.slotIndex < 0 ? 0 : timing.slotIndex;
-    final safeAspect =
-        timing.slotAspectRatio.isFinite && timing.slotAspectRatio > 0
-            ? timing.slotAspectRatio
-            : (16 / 9);
+    final effectiveAspect = (viewportAspectRatio != null &&
+            viewportAspectRatio.isFinite &&
+            viewportAspectRatio > 0)
+        ? viewportAspectRatio
+        : timing.slotAspectRatio;
+    final safeAspect = effectiveAspect.isFinite && effectiveAspect > 0
+        ? effectiveAspect
+        : (16 / 9);
     final safeRows = matrixRows < 1 ? 1 : matrixRows;
+    // A_slot = W_k / H_k for one phone screen, expressed in LED cells: the
+    // viewport is `matrixRows` cells tall, so its horizontal span is
+    // `safeAspect * matrixRows` cells.
     final slotWidthCells = safeSlot * safeAspect * safeRows;
 
     return switch (direction) {
+      // Shaders sample `sampleCell = gridIndex + uScrollOffset`, so adjacent
+      // right-hand phones advance positively by `+ slotWidthCells`.
       ScrollDirection.left => (
           cellX: positiveMod(motionCells + slotWidthCells, repeatWidthCells),
           cellY: 0.0,
@@ -83,17 +93,14 @@ abstract final class SyncedScrollMath {
           cellY: 0.0,
         ),
       ScrollDirection.up => (
-          cellX: positiveMod(slotWidthCells, repeatWidthCells),
+          cellX: 0.0,
           cellY: positiveMod(motionCells, repeatHeightCells),
         ),
       ScrollDirection.down => (
-          cellX: positiveMod(slotWidthCells, repeatWidthCells),
+          cellX: 0.0,
           cellY: positiveMod(-motionCells, repeatHeightCells),
         ),
-      ScrollDirection.staticCenter => (
-          cellX: positiveMod(slotWidthCells, repeatWidthCells),
-          cellY: 0.0,
-        ),
+      ScrollDirection.staticCenter => (cellX: 0.0, cellY: 0.0),
     };
   }
 }

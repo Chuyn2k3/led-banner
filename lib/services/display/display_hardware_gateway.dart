@@ -9,6 +9,10 @@ final class DisplayHardwareFailure extends Failure {
 abstract interface class DisplayHardwareGateway {
   Future<Result<void, DisplayHardwareFailure>> enterStageFullscreen();
   Future<Result<void, DisplayHardwareFailure>> restoreNormalDisplay();
+
+  /// Opens the OS app-settings page so users can grant microphone/camera
+  /// permissions they previously denied.
+  Future<void> openAppSettings();
 }
 
 final class SystemDisplayHardwareGateway implements DisplayHardwareGateway {
@@ -32,9 +36,9 @@ final class SystemDisplayHardwareGateway implements DisplayHardwareGateway {
     } on PlatformException {
       try {
         await SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
-        await SystemChrome.setPreferredOrientations(const [
-          DeviceOrientation.portraitUp,
-        ]);
+        await SystemChrome.setPreferredOrientations(
+          const <DeviceOrientation>[],
+        );
       } on PlatformException {
         // Best-effort rollback only; surface the original enter failure.
       }
@@ -52,12 +56,21 @@ final class SystemDisplayHardwareGateway implements DisplayHardwareGateway {
         // Safe graceful no-op when native channel is absent.
       }
       await SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
-      await SystemChrome.setPreferredOrientations(const [
-        DeviceOrientation.portraitUp,
-      ]);
+      await SystemChrome.setPreferredOrientations(const <DeviceOrientation>[]);
       return const Ok(null);
     } on PlatformException {
       return const Err(DisplayHardwareFailure('stage_restore_failed'));
+    }
+  }
+
+  @override
+  Future<void> openAppSettings() async {
+    try {
+      await _channel.invokeMethod<void>('openAppSettings');
+    } on MissingPluginException {
+      // Safe graceful no-op when native channel is absent on desktop/simulator.
+    } on PlatformException {
+      // Best-effort open; the caller keeps the inline guidance visible.
     }
   }
 }
@@ -66,6 +79,7 @@ final class FakeDisplayHardwareGateway implements DisplayHardwareGateway {
   bool isStageFullscreenActive = false;
   int enterCallCount = 0;
   int restoreCallCount = 0;
+  int openAppSettingsCount = 0;
 
   @override
   Future<Result<void, DisplayHardwareFailure>> enterStageFullscreen() async {
@@ -79,6 +93,11 @@ final class FakeDisplayHardwareGateway implements DisplayHardwareGateway {
     restoreCallCount++;
     isStageFullscreenActive = false;
     return const Ok(null);
+  }
+
+  @override
+  Future<void> openAppSettings() async {
+    openAppSettingsCount++;
   }
 }
 

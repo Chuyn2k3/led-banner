@@ -234,6 +234,7 @@ void main() {
           );
           for (var i = 0; i < 10; i++) {
             now = now.add(const Duration(milliseconds: 32));
+            await tester.pump(const Duration(milliseconds: 32));
             gateway.emitFrame(quietFrame);
             await tester.pump();
           }
@@ -245,24 +246,36 @@ void main() {
             sampleCount: 512,
           );
           now = now.add(const Duration(milliseconds: 32));
+          await tester.pump(const Duration(milliseconds: 32));
           gateway.emitFrame(bassFrame);
           await tester.pump();
 
           expect(container.read(beatReactiveProvider).beatLevel, 1.0);
 
-          // 16ms decay ticks reduce beatLevel smoothly down toward 0.0
+          // 16ms decay ticks reduce beatLevel smoothly down toward 0.0.
+          final expectedFirstDecay =
+              math.pow(0.86, 16 / (1000 / 60)).toDouble();
+          now = now.add(const Duration(milliseconds: 16));
           await tester.pump(const Duration(milliseconds: 16));
           final afterFirstDecay =
               container.read(beatReactiveProvider).beatLevel;
-          expect(afterFirstDecay, closeTo(0.86, 1e-6));
+          expect(afterFirstDecay, closeTo(expectedFirstDecay, 1e-6));
 
+          now = now.add(const Duration(milliseconds: 16));
           await tester.pump(const Duration(milliseconds: 16));
           final afterSecondDecay =
               container.read(beatReactiveProvider).beatLevel;
           expect(afterSecondDecay, lessThan(afterFirstDecay));
-          expect(afterSecondDecay, closeTo(0.86 * 0.86, 1e-6));
+          expect(
+            afterSecondDecay,
+            closeTo(
+              math.pow(0.86, 32 / (1000 / 60)).toDouble(),
+              1e-6,
+            ),
+          );
 
           for (var i = 0; i < 40; i++) {
+            now = now.add(const Duration(milliseconds: 16));
             await tester.pump(const Duration(milliseconds: 16));
           }
           expect(container.read(beatReactiveProvider).beatLevel, 0.0);
@@ -276,7 +289,7 @@ void main() {
     testWidgets(
       'MicPermissionDenied degrades smoothly to tapTempoFallback at 120.0 BPM and pulses on BPM interval',
       (tester) async {
-        final now = DateTime.utc(2026, 12, 17, 12);
+        var now = DateTime.utc(2026, 12, 17, 12);
         final gateway = FakeAudioBeatGateway()
           ..startOutcome = const Err(MicPermissionDenied());
         final container = ProviderContainer(
@@ -297,19 +310,22 @@ void main() {
           expect(state.isPaused, isFalse);
           expect(state.beatLevel, 1.0);
 
-          // Decays over 16ms steps before next 500ms pulse
+          // Decays over 16ms steps before next 500ms pulse.
+          now = now.add(const Duration(milliseconds: 16));
           await tester.pump(const Duration(milliseconds: 16));
           expect(
             container.read(beatReactiveProvider).beatLevel,
-            closeTo(0.86, 1e-6),
+            closeTo(math.pow(0.86, 16 / (1000 / 60)), 1e-6),
           );
 
+          now = now.add(const Duration(milliseconds: 400));
           await tester.pump(const Duration(milliseconds: 400));
           final decayedBeforeBeat =
               container.read(beatReactiveProvider).beatLevel;
           expect(decayedBeforeBeat, lessThan(0.1));
 
           // Reach 500ms (60000 / 120 = 500ms) -> pulses back to 1.0
+          now = now.add(const Duration(milliseconds: 84));
           await tester.pump(const Duration(milliseconds: 84));
           expect(container.read(beatReactiveProvider).beatLevel, 1.0);
         } finally {
@@ -343,11 +359,13 @@ void main() {
           expect(container.read(beatReactiveProvider).beatLevel, 1.0);
 
           // Let it decay first
+          now = now.add(const Duration(milliseconds: 64));
           await tester.pump(const Duration(milliseconds: 64));
           expect(container.read(beatReactiveProvider).beatLevel, lessThan(1.0));
 
-          // Second tap 400ms after first -> 150.0 BPM + immediate pulse
-          now = now.add(const Duration(milliseconds: 400));
+          // Second tap 400ms after first (64ms already elapsed) -> 150.0 BPM
+          now = now.add(const Duration(milliseconds: 336));
+          await tester.pump(const Duration(milliseconds: 336));
           notifier.recordTapTempo();
 
           final afterSecondTap = container.read(beatReactiveProvider);
@@ -356,9 +374,11 @@ void main() {
           expect(afterSecondTap.beatLevel, 1.0);
 
           // Verify pulse fires on 400ms interval (60000 / 150 = 400ms)
+          now = now.add(const Duration(milliseconds: 384));
           await tester.pump(const Duration(milliseconds: 384));
           expect(container.read(beatReactiveProvider).beatLevel, lessThan(0.1));
 
+          now = now.add(const Duration(milliseconds: 16));
           await tester.pump(const Duration(milliseconds: 16));
           expect(container.read(beatReactiveProvider).beatLevel, 1.0);
 
@@ -533,6 +553,43 @@ void main() {
     );
 
     testWidgets(
+      'pauseForLifecycle during pending start resumes mic session on resumeFromLifecycle',
+      (tester) async {
+        final startGate = Completer<void>();
+        final gateway = FakeAudioBeatGateway(startGate: startGate);
+        final container = ProviderContainer(
+          overrides: [
+            clockProvider.overrideWithValue(
+              Clock.fixed(DateTime.utc(2026, 12, 17, 12)),
+            ),
+            audioBeatGatewayProvider.overrideWithValue(gateway),
+          ],
+        );
+
+        try {
+          final notifier = container.read(beatReactiveProvider.notifier);
+          final pendingStart = notifier.setEnabled(true);
+
+          await notifier.pauseForLifecycle();
+          startGate.complete();
+          await pendingStart;
+          expect(gateway.isRunning, isFalse);
+
+          await notifier.resumeFromLifecycle();
+          expect(
+            container.read(beatReactiveProvider).mode,
+            BeatMode.microphoneLive,
+          );
+          expect(gateway.isRunning, isTrue);
+          expect(gateway.startCount, 2);
+        } finally {
+          container.dispose();
+          gateway.dispose();
+        }
+      },
+    );
+
+    testWidgets(
       'deduplicates concurrent setEnabled(true) calls so startPcmStream runs once and stays running',
       (tester) async {
         final startGate = Completer<void>();
@@ -683,6 +740,62 @@ void main() {
           expect(state.mode, BeatMode.tapTempoFallback);
           expect(gateway.isRunning, isFalse);
           expect(gateway.stopCount, greaterThanOrEqualTo(1));
+        } finally {
+          container.dispose();
+          gateway.dispose();
+        }
+      },
+    );
+
+    testWidgets(
+      'beat trigger anchors decay clock so next 16ms timer tick decays only elapsed time since beat',
+      (tester) async {
+        var now = DateTime.utc(2026, 12, 17, 12);
+        final gateway = FakeAudioBeatGateway();
+        final container = ProviderContainer(
+          overrides: [
+            clockProvider.overrideWithValue(Clock(() => now)),
+            audioBeatGatewayProvider.overrideWithValue(gateway),
+          ],
+        );
+
+        try {
+          final notifier = container.read(beatReactiveProvider.notifier);
+          await notifier.setEnabled(true);
+
+          final quietFrame = _generateSineWave(
+            frequencyHz: 80,
+            sampleRateHz: 16000,
+            sampleCount: 512,
+            amplitude: 0.02,
+          );
+          for (var i = 0; i < 6; i++) {
+            now = now.add(const Duration(milliseconds: 16));
+            await tester.pump(const Duration(milliseconds: 16));
+            gateway.emitFrame(quietFrame);
+            await tester.pump();
+          }
+
+          // Advance 10ms between 16ms decay ticks and trigger a beat
+          now = now.add(const Duration(milliseconds: 10));
+          await tester.pump(const Duration(milliseconds: 10));
+          final bassFrame = _generateSineWave(
+            frequencyHz: 80,
+            sampleRateHz: 16000,
+            sampleCount: 512,
+          );
+          gateway.emitFrame(bassFrame);
+          await tester.pump();
+          expect(container.read(beatReactiveProvider).beatLevel, 1.0);
+
+          // 6ms later, the 16ms periodic timer fires; decay must be for 6ms, not 16ms
+          now = now.add(const Duration(milliseconds: 6));
+          await tester.pump(const Duration(milliseconds: 6));
+          final decayed = container.read(beatReactiveProvider).beatLevel;
+          expect(
+            decayed,
+            closeTo(math.pow(0.86, 6 / (1000 / 60)).toDouble(), 1e-6),
+          );
         } finally {
           container.dispose();
           gateway.dispose();

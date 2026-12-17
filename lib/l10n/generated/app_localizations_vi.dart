@@ -166,6 +166,13 @@ class AppLocalizationsVi extends AppLocalizations {
   String get tapTempoAction => 'Chạm nhịp';
 
   @override
+  String get beatMicPermissionNotice =>
+      'Đã từ chối quyền Mic — Đang dùng chạm nhịp';
+
+  @override
+  String get openSettingsAction => 'Mở Cài đặt';
+
+  @override
   String get syncHostMode => 'Máy chủ';
 
   @override
@@ -217,6 +224,26 @@ class AppLocalizationsVi extends AppLocalizations {
 
   @override
   String get syncQrReady => 'Đã khớp đồng bộ';
+
+  @override
+  String get syncFailureBleUnavailable =>
+      'Bluetooth không khả dụng — đã chuyển sang QR quang học';
+
+  @override
+  String get syncFailureCameraPermissionDenied =>
+      'Chưa cấp quyền Camera — nhập mã phòng 4 ký tự hoặc bật Camera trong Cài đặt';
+
+  @override
+  String get syncFailureInvalidQrPayload =>
+      'Mã QR không hợp lệ — hãy quét mã từ máy chủ LED Studio';
+
+  @override
+  String get syncFailureUnsupportedProtocolVersion =>
+      'Phiên bản QR không hỗ trợ — hãy cập nhật ứng dụng trên cả hai máy';
+
+  @override
+  String get syncFailureCalibrationTimeout =>
+      'Hết thời gian hiệu chuẩn — hãy lại gần máy chủ và thử lại';
 
   @override
   String get cancelAction => 'Hủy';

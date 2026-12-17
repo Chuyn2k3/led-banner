@@ -1,9 +1,8 @@
 import 'dart:async';
-
-import 'package:clock/clock.dart';
+import 'dart:math' as math;
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:led_banner_studio/core/clock/clock_provider.dart';
+import 'package:led_banner_studio/core/clock/monotonic_clock.dart';
 import 'package:led_banner_studio/core/result/result.dart';
 import 'package:led_banner_studio/services/audio/audio_beat_gateway.dart';
 import 'package:led_banner_studio/services/audio/beat_detector_engine.dart';
@@ -82,7 +81,10 @@ class BeatReactiveNotifier extends Notifier<BeatReactiveState> {
   int _sessionEpoch = 0;
   bool _isDisposed = false;
 
-  Clock get _clock => ref.read(clockProvider);
+  int _nowMs() => ref.read(monotonicClockProvider).nowMs();
+
+  int? _lastDecayTickMs;
+  bool _pausedDuringPendingStart = false;
   AudioBeatGateway get _gateway => ref.read(audioBeatGatewayProvider);
 
   @override
@@ -94,6 +96,7 @@ class BeatReactiveNotifier extends Notifier<BeatReactiveState> {
       _isDisposed = true;
       _sessionEpoch++;
       _pendingStart = null;
+      _pausedDuringPendingStart = false;
       _cancelTimersAndSub();
       unawaited(gateway.stopPcmStream());
     });
@@ -108,6 +111,7 @@ class BeatReactiveNotifier extends Notifier<BeatReactiveState> {
     if (!enabled) {
       _sessionEpoch++;
       _pendingStart = null;
+      _pausedDuringPendingStart = false;
       _cancelTimersAndSub();
       _detector.reset();
       _tapTempo.reset();
@@ -144,7 +148,12 @@ class BeatReactiveNotifier extends Notifier<BeatReactiveState> {
     final result = await _gateway.startPcmStream();
 
     if (_isDisposed || _sessionEpoch != startEpoch) {
-      if (result is Ok<Stream<List<double>>, AudioBeatFailure>) {
+      // Only clean up a stale successful start when no newer session or
+      // pending start owns the microphone; otherwise we would kill the newer
+      // session's capture stream.
+      if (result is Ok<Stream<List<double>>, AudioBeatFailure> &&
+          _pendingStart == null &&
+          state.mode != BeatMode.microphoneLive) {
         await _gateway.stopPcmStream();
       }
       return;
@@ -163,10 +172,14 @@ class BeatReactiveNotifier extends Notifier<BeatReactiveState> {
         _pcmSub = value.listen(
           (samples) {
             if (_isDisposed || _sessionEpoch != startEpoch) return;
+            final nowMs = _nowMs();
             final nextLevel = _detector.processFrame(
               samples,
-              timestampMs: _clock.now().millisecondsSinceEpoch,
+              timestampMs: nowMs,
             );
+            if (nextLevel >= 1.0) {
+              _lastDecayTickMs = nowMs;
+            }
             if (nextLevel != state.beatLevel) {
               state = state.copyWith(beatLevel: nextLevel);
             }
@@ -201,15 +214,21 @@ class BeatReactiveNotifier extends Notifier<BeatReactiveState> {
     if (_isDisposed) return;
 
     final wasMicLive = state.mode == BeatMode.microphoneLive;
+    final hadPendingStart = _pendingStart != null;
+    _pausedDuringPendingStart = false;
     _sessionEpoch++;
     _pendingStart = null;
-    if (wasMicLive) {
-      _cancelTimersAndSub();
-      _detector.reset();
+    if (wasMicLive || hadPendingStart) {
+      if (wasMicLive) {
+        _cancelTimersAndSub();
+        _detector.reset();
+      }
       unawaited(_gateway.stopPcmStream());
     }
 
-    final nextBpm = _tapTempo.recordTap(_clock.now().millisecondsSinceEpoch);
+    final nowMs = _nowMs();
+    final nextBpm = _tapTempo.recordTap(nowMs);
+    _lastDecayTickMs = nowMs;
     state = state.copyWith(
       mode: BeatMode.tapTempoFallback,
       bpm: nextBpm,
@@ -233,8 +252,16 @@ class BeatReactiveNotifier extends Notifier<BeatReactiveState> {
   Future<void> pauseForLifecycle() async {
     if (_isDisposed) return;
 
+    final hadPendingStart = _pendingStart != null;
     _sessionEpoch++;
     _pendingStart = null;
+    if (hadPendingStart && state.mode == BeatMode.inactive) {
+      // Preserve the user's intent to enable Beat so resume restarts the mic
+      // session after the pending permission/start completes are cancelled.
+      _pausedDuringPendingStart = true;
+      await _gateway.stopPcmStream();
+      return;
+    }
     if (state.mode == BeatMode.inactive || state.isPaused) {
       return;
     }
@@ -249,7 +276,15 @@ class BeatReactiveNotifier extends Notifier<BeatReactiveState> {
   }
 
   Future<void> resumeFromLifecycle() async {
-    if (_isDisposed || !state.isPaused) {
+    if (_isDisposed) {
+      return;
+    }
+    if (_pausedDuringPendingStart) {
+      _pausedDuringPendingStart = false;
+      await setEnabled(true);
+      return;
+    }
+    if (!state.isPaused) {
       return;
     }
 
@@ -269,6 +304,7 @@ class BeatReactiveNotifier extends Notifier<BeatReactiveState> {
     _cancelTimersAndSub();
     _detector.reset();
     _tapTempo.reset();
+    _lastDecayTickMs = _nowMs();
     state = BeatReactiveState(
       mode: BeatMode.tapTempoFallback,
       beatLevel: 1,
@@ -281,20 +317,33 @@ class BeatReactiveNotifier extends Notifier<BeatReactiveState> {
 
   void _startDecayTimer() {
     _decayTimer?.cancel();
+    _lastDecayTickMs = _nowMs();
     _decayTimer = Timer.periodic(_decayInterval, (_) {
       if (_isDisposed || state.isPaused) return;
+
+      final nowMs = _nowMs();
+      final lastMs = _lastDecayTickMs;
+      _lastDecayTickMs = nowMs;
+      final elapsedMs = lastMs == null ? 16.0 : (nowMs - lastMs).toDouble();
 
       switch (state.mode) {
         case BeatMode.inactive:
           return;
         case BeatMode.microphoneLive:
-          final nextLevel = _detector.stepDecay();
+          final nextLevel = _detector.stepDecayForElapsed(
+            elapsedMs: elapsedMs,
+          );
           if (nextLevel != state.beatLevel) {
             state = state.copyWith(beatLevel: nextLevel);
           }
         case BeatMode.tapTempoFallback:
           if (state.beatLevel == 0.0) return;
-          final decayed = state.beatLevel * _detector.decayFactor;
+          if (!elapsedMs.isFinite || elapsedMs <= 0) return;
+          final decayed = state.beatLevel *
+              math.pow(
+                _detector.decayFactor,
+                elapsedMs / (1000.0 / 60.0),
+              );
           final nextLevel = decayed < 0.01 ? 0.0 : decayed;
           if (nextLevel != state.beatLevel) {
             state = state.copyWith(beatLevel: nextLevel);
@@ -314,6 +363,7 @@ class BeatReactiveNotifier extends Notifier<BeatReactiveState> {
             state.mode != BeatMode.tapTempoFallback) {
           return;
         }
+        _lastDecayTickMs = _nowMs();
         state = state.copyWith(beatLevel: 1);
       },
     );
@@ -322,6 +372,7 @@ class BeatReactiveNotifier extends Notifier<BeatReactiveState> {
   void _cancelTimersAndSub() {
     _decayTimer?.cancel();
     _decayTimer = null;
+    _lastDecayTickMs = null;
     _fallbackPulseTimer?.cancel();
     _fallbackPulseTimer = null;
     unawaited(_pcmSub?.cancel());

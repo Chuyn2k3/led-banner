@@ -176,9 +176,16 @@ class _OpticalLedViewState extends State<OpticalLedView>
             };
             _cycleDp = cellDp > 0 && repeatCells > 0 ? repeatCells * cellDp : 0;
 
+            final viewportAspectRatio = (constraints.maxWidth.isFinite &&
+                    constraints.maxHeight.isFinite &&
+                    constraints.maxWidth > 0 &&
+                    constraints.maxHeight > 0)
+                ? constraints.maxWidth / constraints.maxHeight
+                : null;
             final (cellX, cellY) = _resolveScrollCells(
               cellDp: cellDp,
               metrics: metrics,
+              viewportAspectRatio: viewportAspectRatio,
             );
 
             final scene = OpticalLedScene(
@@ -215,6 +222,7 @@ class _OpticalLedViewState extends State<OpticalLedView>
   (double, double) _resolveScrollCells({
     required double cellDp,
     required ResolvedMatrixMetrics metrics,
+    double? viewportAspectRatio,
   }) {
     final timing = widget.syncTiming;
     if (timing != null) {
@@ -227,6 +235,7 @@ class _OpticalLedViewState extends State<OpticalLedView>
         repeatHeightCells:
             (_glyphStrip?.heightCells ?? metrics.matrixRows).toDouble(),
         matrixRows: metrics.matrixRows,
+        viewportAspectRatio: viewportAspectRatio,
       );
       return (offset.cellX, offset.cellY);
     }

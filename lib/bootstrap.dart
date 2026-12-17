@@ -6,6 +6,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:led_banner_studio/app.dart';
 import 'package:led_banner_studio/core/clock/clock_provider.dart';
+import 'package:led_banner_studio/core/clock/monotonic_clock.dart';
 import 'package:led_banner_studio/data/database/database_factory.dart';
 import 'package:led_banner_studio/data/repositories/entitlement_repository.dart';
 import 'package:led_banner_studio/data/repositories/preset_repository.dart';
@@ -49,6 +50,15 @@ Future<void> bootstrap() async {
   final inputGateway = SystemHardwareInputGateway();
   final audioBeatGateway = SystemAudioBeatGateway();
   final p2pSyncGateway = SystemP2pSyncGateway();
+  // Align Dart's monotonic clock domain with the native BLE handler's boot
+  // clock so BLE ping-pong timestamps and QR/playback timestamps are directly
+  // comparable. Falls back to a pure app-lifetime Stopwatch when unavailable.
+  final clockProbe = Stopwatch()..start();
+  final nativeMonoMs = await p2pSyncGateway.readNativeMonotonicClockMs();
+  final halfRttMs = clockProbe.elapsedMilliseconds ~/ 2;
+  final monotonicClock = StopwatchMonotonicClock(
+    baseOffsetMs: nativeMonoMs != null ? nativeMonoMs + halfRttMs : 0,
+  );
   final iapGateway = SystemIapGateway();
   final adGateway = SystemAdGateway();
   final videoExportGateway = SystemVideoExportGateway();
@@ -57,6 +67,7 @@ Future<void> bootstrap() async {
     overrides: [
       shaderBundleProvider.overrideWithValue(shaders),
       clockProvider.overrideWithValue(clock),
+      monotonicClockProvider.overrideWithValue(monotonicClock),
       presetRepositoryProvider.overrideWithValue(presetRepository),
       entitlementRepositoryProvider.overrideWithValue(entitlementRepository),
       displayHardwareGatewayProvider.overrideWithValue(displayGateway),

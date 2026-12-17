@@ -11,7 +11,7 @@ void main() {
     test('round-trips a valid CrowdSyncQrFrame preserving all fields', () {
       const frame = CrowdSyncQrFrame(
         protocolVersion: CrowdSyncQrFrame.currentVersion,
-        roomCode: 'STAGE42',
+        roomCode: 'STAG',
         text: 'ENCORE NOW!',
         totalSlots: 4,
         sessionStartHostMs: 1700000000123,
@@ -90,7 +90,7 @@ void main() {
         () {
       const nanFrame = CrowdSyncQrFrame(
         protocolVersion: CrowdSyncQrFrame.currentVersion,
-        roomCode: '  STAGE9  ',
+        roomCode: '  STGE  ',
         text: 'GO',
         totalSlots: 2,
         sessionStartHostMs: 100,
@@ -101,7 +101,7 @@ void main() {
       );
       const infFrame = CrowdSyncQrFrame(
         protocolVersion: CrowdSyncQrFrame.currentVersion,
-        roomCode: 'STAGE9',
+        roomCode: 'STGE',
         text: 'GO',
         totalSlots: 2,
         sessionStartHostMs: 100,
@@ -120,7 +120,7 @@ void main() {
       expect(
         nanDecoded,
         Ok<CrowdSyncQrFrame, CrowdSyncFailure>(
-          nanFrame.copyWith(roomCode: 'STAGE9', velocityDpPerSec: 220),
+          nanFrame.copyWith(roomCode: 'STGE', velocityDpPerSec: 220),
         ),
       );
       expect(
@@ -131,35 +131,87 @@ void main() {
       );
     });
 
-    test(
-        'rejects non-positive/non-finite spd, rows outside 8..64, and roomCode longer than 12',
+    test('rejects out-of-range spd, rows, col, roomCode, text, and timestamps',
         () {
       const zeroSpeed =
           '{"v":1,"r":"ABC1","txt":"HI","n":2,"t0":100,"now":200,"spd":0,"rows":20,"col":4294967295}';
       const negSpeed =
           '{"v":1,"r":"ABC1","txt":"HI","n":2,"t0":100,"now":200,"spd":-10.5,"rows":20,"col":4294967295}';
+      const lowSpeed =
+          '{"v":1,"r":"ABC1","txt":"HI","n":2,"t0":100,"now":200,"spd":39.9,"rows":20,"col":4294967295}';
+      const highSpeed =
+          '{"v":1,"r":"ABC1","txt":"HI","n":2,"t0":100,"now":200,"spd":500.1,"rows":20,"col":4294967295}';
       const stringSpeed =
           '{"v":1,"r":"ABC1","txt":"HI","n":2,"t0":100,"now":200,"spd":"NaN","rows":20,"col":4294967295}';
       const lowRows =
-          '{"v":1,"r":"ABC1","txt":"HI","n":2,"t0":100,"now":200,"spd":220.0,"rows":7,"col":4294967295}';
+          '{"v":1,"r":"ABC1","txt":"HI","n":2,"t0":100,"now":200,"spd":220.0,"rows":9,"col":4294967295}';
       const highRows =
-          '{"v":1,"r":"ABC1","txt":"HI","n":2,"t0":100,"now":200,"spd":220.0,"rows":65,"col":4294967295}';
+          '{"v":1,"r":"ABC1","txt":"HI","n":2,"t0":100,"now":200,"spd":220.0,"rows":49,"col":4294967295}';
       const longRoom =
           '{"v":1,"r":"ROOMCODE12345","txt":"HI","n":2,"t0":100,"now":200,"spd":220.0,"rows":20,"col":4294967295}';
+      const shortRoom =
+          '{"v":1,"r":"ABC","txt":"HI","n":2,"t0":100,"now":200,"spd":220.0,"rows":20,"col":4294967295}';
+      const negativeColor =
+          '{"v":1,"r":"ABC1","txt":"HI","n":2,"t0":100,"now":200,"spd":220.0,"rows":20,"col":-1}';
+      const oversizeColor =
+          '{"v":1,"r":"ABC1","txt":"HI","n":2,"t0":100,"now":200,"spd":220.0,"rows":20,"col":4294967296}';
+      const negativeT0 =
+          '{"v":1,"r":"ABC1","txt":"HI","n":2,"t0":-1,"now":200,"spd":220.0,"rows":20,"col":4294967295}';
+      const negativeNow =
+          '{"v":1,"r":"ABC1","txt":"HI","n":2,"t0":100,"now":-1,"spd":220.0,"rows":20,"col":4294967295}';
+      final longText =
+          '{"v":1,"r":"ABC1","txt":"${'A' * 513}","n":2,"t0":100,"now":200,"spd":220.0,"rows":20,"col":4294967295}';
 
       for (final raw in [
         zeroSpeed,
         negSpeed,
+        lowSpeed,
+        highSpeed,
         stringSpeed,
         lowRows,
         highRows,
         longRoom,
+        shortRoom,
+        negativeColor,
+        oversizeColor,
+        negativeT0,
+        negativeNow,
+        longText,
       ]) {
         expect(
           CrowdSyncPayloadCodec.decode(raw),
           const Err<CrowdSyncQrFrame, CrowdSyncFailure>(InvalidQrPayload()),
         );
       }
+    });
+
+    test('encode clamps text, rows, color, and velocity into valid ranges', () {
+      const hostile = CrowdSyncQrFrame(
+        protocolVersion: CrowdSyncQrFrame.currentVersion,
+        roomCode: ' ab12 ',
+        text: 'X',
+        totalSlots: 2,
+        sessionStartHostMs: 100,
+        hostNowMs: 200,
+        velocityDpPerSec: 999,
+        matrixRows: 99,
+        primaryColorArgb: -5,
+      );
+
+      final encoded = CrowdSyncPayloadCodec.encode(hostile);
+      final decoded = CrowdSyncPayloadCodec.decode(encoded);
+
+      expect(
+        decoded,
+        Ok<CrowdSyncQrFrame, CrowdSyncFailure>(
+          hostile.copyWith(
+            roomCode: 'AB12',
+            velocityDpPerSec: 500,
+            matrixRows: 48,
+            primaryColorArgb: 0,
+          ),
+        ),
+      );
     });
   });
 
@@ -208,7 +260,7 @@ void main() {
       expect(result, const Ok<int, CrowdSyncFailure>(500));
     });
 
-    test('BLE 3-sample estimator averages all 3 without dropping outliers', () {
+    test('BLE 5-sample estimator drops 2 highest RTT and averages 3', () {
       const samples = [
         BleTimePingSample(
           t1LocalSendMs: 1000,
@@ -228,15 +280,29 @@ void main() {
           t3HostSendMs: 3650,
           t4LocalRecvMs: 3300,
         ), // rtt = 300, offset = 500.0
+        BleTimePingSample(
+          t1LocalSendMs: 4000,
+          t2HostRecvMs: 4500,
+          t3HostSendMs: 4500,
+          t4LocalRecvMs: 4008,
+        ), // rtt = 8, offset = 496.0
+        BleTimePingSample(
+          t1LocalSendMs: 5000,
+          t2HostRecvMs: 5600,
+          t3HostSendMs: 5600,
+          t4LocalRecvMs: 5012,
+        ), // rtt = 12, offset = 594.0
       ];
 
       final result = ClockOffsetEstimator.estimateFromBleSamples(samples);
 
-      expect(result, const Ok<int, CrowdSyncFailure>(400));
+      // Kept offsets: 496, 594, 300 -> average 463.33 -> 463.
+      // Outliers dropped: 300ms and 500ms offsets (highest RTT).
+      expect(result, const Ok<int, CrowdSyncFailure>(463));
     });
 
     test(
-        'BLE estimator returns CalibrationTimeout with fewer than 3 valid samples',
+        'BLE estimator returns CalibrationTimeout with fewer than 5 valid samples',
         () {
       const samples = [
         BleTimePingSample(
@@ -351,11 +417,14 @@ void main() {
       );
 
       expect(
-        SyncedScrollMath.positiveMod(
-          slotWidthCells + left0.cellX,
-          repeatWidthCells,
+        left1.cellX,
+        closeTo(
+          SyncedScrollMath.positiveMod(
+            left0.cellX + slotWidthCells,
+            repeatWidthCells,
+          ),
+          0.001,
         ),
-        closeTo(left1.cellX, 0.001),
       );
       expect(left0.cellY, 0.0);
       expect(left1.cellY, 0.0);
@@ -378,14 +447,111 @@ void main() {
       );
 
       expect(
-        SyncedScrollMath.positiveMod(
-          slotWidthCells + right0.cellX,
-          repeatWidthCells,
+        right1.cellX,
+        closeTo(
+          SyncedScrollMath.positiveMod(
+            right0.cellX + slotWidthCells,
+            repeatWidthCells,
+          ),
+          0.001,
         ),
-        closeTo(right1.cellX, 0.001),
       );
       expect(right0.cellY, 0.0);
       expect(right1.cellY, 0.0);
+    });
+
+    test(
+        'respects non-16:9 viewportAspectRatio (4/3 and 19.5/9) and keeps zero horizontal offset for up/down/staticCenter',
+        () {
+      const matrixRows = 20;
+      const repeatWidthCells = 500.0;
+      const repeatHeightCells = 20.0;
+      final phone0 = SyncScrollTiming(
+        clockOffsetMs: 0,
+        sessionStartMonoMs: 0,
+        slotIndex: 0,
+        totalSlots: 2,
+        readMonoMs: () => 1000,
+      );
+      final phone1 = SyncScrollTiming(
+        clockOffsetMs: 0,
+        sessionStartMonoMs: 0,
+        slotIndex: 1,
+        totalSlots: 2,
+        readMonoMs: () => 1000,
+      );
+
+      for (final aspect in const [4 / 3, 19.5 / 9]) {
+        final expectedSlotCells = aspect * matrixRows;
+        final left0 = SyncedScrollMath.computeLocalScrollOffset(
+          timing: phone0,
+          direction: ScrollDirection.left,
+          velocityCellsPerSec: 10,
+          repeatWidthCells: repeatWidthCells,
+          repeatHeightCells: repeatHeightCells,
+          matrixRows: matrixRows,
+          viewportAspectRatio: aspect,
+        );
+        final left1 = SyncedScrollMath.computeLocalScrollOffset(
+          timing: phone1,
+          direction: ScrollDirection.left,
+          velocityCellsPerSec: 10,
+          repeatWidthCells: repeatWidthCells,
+          repeatHeightCells: repeatHeightCells,
+          matrixRows: matrixRows,
+          viewportAspectRatio: aspect,
+        );
+        expect(
+          SyncedScrollMath.positiveMod(
+            left1.cellX - left0.cellX,
+            repeatWidthCells,
+          ),
+          closeTo(expectedSlotCells, 0.001),
+        );
+
+        final right0 = SyncedScrollMath.computeLocalScrollOffset(
+          timing: phone0,
+          direction: ScrollDirection.right,
+          velocityCellsPerSec: 10,
+          repeatWidthCells: repeatWidthCells,
+          repeatHeightCells: repeatHeightCells,
+          matrixRows: matrixRows,
+          viewportAspectRatio: aspect,
+        );
+        final right1 = SyncedScrollMath.computeLocalScrollOffset(
+          timing: phone1,
+          direction: ScrollDirection.right,
+          velocityCellsPerSec: 10,
+          repeatWidthCells: repeatWidthCells,
+          repeatHeightCells: repeatHeightCells,
+          matrixRows: matrixRows,
+          viewportAspectRatio: aspect,
+        );
+        expect(
+          SyncedScrollMath.positiveMod(
+            right1.cellX - right0.cellX,
+            repeatWidthCells,
+          ),
+          closeTo(expectedSlotCells, 0.001),
+        );
+
+        for (final verticalDir in const [
+          ScrollDirection.up,
+          ScrollDirection.down,
+          ScrollDirection.staticCenter,
+        ]) {
+          final offset = SyncedScrollMath.computeLocalScrollOffset(
+            timing: phone1,
+            direction: verticalDir,
+            velocityCellsPerSec: 10,
+            repeatWidthCells: repeatWidthCells,
+            repeatHeightCells: repeatHeightCells,
+            matrixRows: matrixRows,
+            viewportAspectRatio: aspect,
+          );
+          expect(offset.cellX, 0.0);
+        }
+      }
     });
 
     test('wraps positively when elapsedSec is negative', () {
@@ -433,7 +599,7 @@ void main() {
         repeatHeightCells: 10,
         matrixRows: 10,
       );
-      expect(up.cellX, closeTo(20.0, 0.001));
+      expect(up.cellX, 0.0);
       expect(up.cellY, closeTo(6.0, 0.001));
 
       final down = SyncedScrollMath.computeLocalScrollOffset(
@@ -444,7 +610,7 @@ void main() {
         repeatHeightCells: 10,
         matrixRows: 10,
       );
-      expect(down.cellX, closeTo(20.0, 0.001));
+      expect(down.cellX, 0.0);
       expect(down.cellY, closeTo(4.0, 0.001));
 
       final staticCenter = SyncedScrollMath.computeLocalScrollOffset(
@@ -455,7 +621,7 @@ void main() {
         repeatHeightCells: 10,
         matrixRows: 10,
       );
-      expect(staticCenter.cellX, closeTo(20.0, 0.001));
+      expect(staticCenter.cellX, 0.0);
       expect(staticCenter.cellY, 0.0);
     });
 
@@ -497,8 +663,7 @@ void main() {
         repeatHeightCells: 20,
         matrixRows: 0,
       );
-      // safeSlot=1 * safeAspect=(16/9) * safeRows=1 = 16/9
-      expect(guardedOffset.cellX, closeTo(16 / 9, 0.001));
+      expect(guardedOffset.cellX, 0.0);
       expect(guardedOffset.cellY, 0.0);
     });
   });
