@@ -53,13 +53,15 @@ abstract final class GlyphMatrixRasterizer {
       ..dispose();
 
     final picture = recorder.endRecording();
-    final image = await picture.toImage(widthPx, heightPx);
-    picture.dispose();
-
-    return RasterizedGlyphStrip(
-      image: image,
-      widthCells: widthPx,
-      heightCells: heightPx,
-    );
+    try {
+      final image = await picture.toImage(widthPx, heightPx);
+      return RasterizedGlyphStrip(
+        image: image,
+        widthCells: widthPx,
+        heightCells: heightPx,
+      );
+    } finally {
+      picture.dispose();
+    }
   }
 }

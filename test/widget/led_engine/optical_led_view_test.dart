@@ -141,5 +141,75 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.bySemanticsLabel(RegExp('STATIC HOLD')), findsOneWidget);
     });
+
+    testWidgets(
+      'supports vertical scrolling and shader switching without leaks or errors',
+      (tester) async {
+        final bundle1 = await ShaderBundle.load();
+        final bundle2 = await ShaderBundle.load();
+
+        Widget buildApp({
+          required ScrollDirection direction,
+          required LedSurfaceType surface,
+          required ShaderBundle bundle,
+          required String text,
+        }) {
+          return MaterialApp(
+            theme: buildStudioDarkTheme(),
+            localizationsDelegates: const [
+              AppLocalizations.delegate,
+              GlobalMaterialLocalizations.delegate,
+              GlobalWidgetsLocalizations.delegate,
+              GlobalCupertinoLocalizations.delegate,
+            ],
+            supportedLocales: AppLocalizations.supportedLocales,
+            home: Scaffold(
+              body: SizedBox(
+                width: 320,
+                height: 180,
+                child: OpticalLedView(
+                  config: BannerConfig.initial().copyWith(
+                    cues: [CueItem(id: '1', text: text)],
+                    scrollDirection: direction,
+                    surfaceType: surface,
+                  ),
+                  shaderBundle: bundle,
+                ),
+              ),
+            ),
+          );
+        }
+
+        for (final direction in [ScrollDirection.up, ScrollDirection.down]) {
+          for (final surface in LedSurfaceType.values) {
+            await tester.pumpWidget(
+              buildApp(
+                direction: direction,
+                surface: surface,
+                bundle: bundle1,
+                text: 'VERTICAL LOOP',
+              ),
+            );
+            await tester.pump(const Duration(milliseconds: 250));
+            expect(tester.takeException(), isNull);
+          }
+        }
+
+        // Switch shaderBundle + text to trigger shader cache disposal and
+        // post-frame glyph strip disposal, then unmount cleanly.
+        await tester.pumpWidget(
+          buildApp(
+            direction: ScrollDirection.up,
+            surface: LedSurfaceType.neonTube,
+            bundle: bundle2,
+            text: 'SWAPPED BUNDLE',
+          ),
+        );
+        await tester.pump(const Duration(milliseconds: 32));
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+      },
+    );
   });
 }

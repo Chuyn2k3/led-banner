@@ -25,16 +25,16 @@ void main() {
   vec2 continuousCell = (pos / cellSize) + uScrollOffset;
   vec2 texUv = vec2(
     fract(continuousCell.x / max(1.0, uTexSize.x)),
-    clamp(continuousCell.y / max(1.0, uTexSize.y), 0.0, 1.0)
+    fract(continuousCell.y / max(1.0, uTexSize.y))
   );
 
   float center = texture(uGlyphTex, texUv).a;
   vec2 stepUv = vec2(1.0 / max(1.0, uTexSize.x), 1.0 / max(1.0, uTexSize.y));
   float halo = (
-    texture(uGlyphTex, texUv + vec2(stepUv.x, 0.0)).a +
-    texture(uGlyphTex, texUv - vec2(stepUv.x, 0.0)).a +
-    texture(uGlyphTex, texUv + vec2(0.0, stepUv.y)).a +
-    texture(uGlyphTex, texUv - vec2(0.0, stepUv.y)).a
+    texture(uGlyphTex, fract(texUv + vec2(stepUv.x, 0.0))).a +
+    texture(uGlyphTex, fract(texUv - vec2(stepUv.x, 0.0))).a +
+    texture(uGlyphTex, fract(texUv + vec2(0.0, stepUv.y))).a +
+    texture(uGlyphTex, fract(texUv - vec2(0.0, stepUv.y))).a
   ) * 0.25;
 
   float t = clamp(pos.x / max(1.0, uResolution.x), 0.0, 1.0);

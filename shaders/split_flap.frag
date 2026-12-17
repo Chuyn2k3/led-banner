@@ -28,7 +28,7 @@ void main() {
   vec2 sampleCell = gridIndex + uScrollOffset;
   vec2 texUv = vec2(
     fract(sampleCell.x / max(1.0, uTexSize.x)),
-    clamp((sampleCell.y + 0.5) / max(1.0, uTexSize.y), 0.0, 1.0)
+    fract((sampleCell.y + 0.5) / max(1.0, uTexSize.y))
   );
 
   float mask = texture(uGlyphTex, texUv).a;

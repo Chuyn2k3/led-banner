@@ -2,7 +2,6 @@ import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 import 'package:led_banner_studio/features/led_engine/domain/banner_config.dart';
-import 'package:led_banner_studio/features/led_engine/rendering/shader_bundle.dart';
 
 @immutable
 final class OpticalLedScene {
@@ -72,12 +71,12 @@ final class OpticalLedPainter extends CustomPainter {
   OpticalLedPainter({
     required this.scene,
     required this.glyphImage,
-    required this.shaderBundle,
+    required this.fragmentShader,
   });
 
   final OpticalLedScene scene;
   final ui.Image? glyphImage;
-  final ShaderBundle? shaderBundle;
+  final ui.FragmentShader? fragmentShader;
 
   double _extraParam() {
     if (scene.surfaceType == LedSurfaceType.splitFlap) {
@@ -97,14 +96,14 @@ final class OpticalLedPainter extends CustomPainter {
   void paint(Canvas canvas, Size size) {
     final rect = Offset.zero & size;
     final image = glyphImage;
-    final bundle = shaderBundle;
+    final shader = fragmentShader;
 
-    if (image == null || bundle == null) {
+    if (image == null || shader == null) {
       _paintCanvasFallback(canvas, size, rect);
       return;
     }
 
-    final shader = bundle.shaderFor(scene.surfaceType)
+    shader
       ..setFloat(0, size.width)
       ..setFloat(1, size.height)
       ..setFloat(2, scene.matrixRows.toDouble())
@@ -167,6 +166,6 @@ final class OpticalLedPainter extends CustomPainter {
   bool shouldRepaint(covariant OpticalLedPainter oldDelegate) {
     return oldDelegate.scene != scene ||
         oldDelegate.glyphImage != glyphImage ||
-        oldDelegate.shaderBundle != shaderBundle;
+        oldDelegate.fragmentShader != fragmentShader;
   }
 }

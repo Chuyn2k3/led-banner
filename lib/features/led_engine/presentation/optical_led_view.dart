@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
@@ -28,9 +29,11 @@ class OpticalLedView extends StatefulWidget {
 class _OpticalLedViewState extends State<OpticalLedView>
     with SingleTickerProviderStateMixin {
   late final Ticker _ticker;
+  final Map<LedSurfaceType, ui.FragmentShader> _shaderCache = {};
   RasterizedGlyphStrip? _glyphStrip;
   Duration _lastElapsed = Duration.zero;
   double _scrollDp = 0;
+  double _cycleDp = 0;
   int _rasterEpoch = 0;
 
   @override
@@ -46,6 +49,10 @@ class _OpticalLedViewState extends State<OpticalLedView>
   @override
   void didUpdateWidget(covariant OpticalLedView oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (oldWidget.shaderBundle != widget.shaderBundle) {
+      _clearShaderCache(deferDispose: true);
+    }
+
     if (widget.config.scrollDirection == ScrollDirection.staticCenter) {
       if (_ticker.isActive) {
         _ticker.stop();
@@ -66,6 +73,29 @@ class _OpticalLedViewState extends State<OpticalLedView>
     }
   }
 
+  ui.FragmentShader? _resolveShader(LedSurfaceType type) {
+    final bundle = widget.shaderBundle;
+    if (bundle == null) return null;
+    return _shaderCache.putIfAbsent(type, () => bundle.shaderFor(type));
+  }
+
+  void _clearShaderCache({required bool deferDispose}) {
+    if (_shaderCache.isEmpty) return;
+    final oldShaders = _shaderCache.values.toList(growable: false);
+    _shaderCache.clear();
+    if (deferDispose) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        for (final shader in oldShaders) {
+          shader.dispose();
+        }
+      });
+    } else {
+      for (final shader in oldShaders) {
+        shader.dispose();
+      }
+    }
+  }
+
   Future<void> _rerasterizeIfNeeded() async {
     final epoch = ++_rasterEpoch;
     final metrics = SmartDistanceCalculator.resolve(widget.config);
@@ -82,7 +112,9 @@ class _OpticalLedViewState extends State<OpticalLedView>
     setState(() {
       _glyphStrip = nextStrip;
     });
-    previous?.dispose();
+    if (previous != null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => previous.dispose());
+    }
   }
 
   void _onTick(Duration elapsed) {
@@ -96,13 +128,17 @@ class _OpticalLedViewState extends State<OpticalLedView>
     }
     final metrics = SmartDistanceCalculator.resolve(widget.config);
     setState(() {
-      _scrollDp = (_scrollDp + metrics.velocityDpPerSec * dtSec) % 100000.0;
+      _scrollDp += metrics.velocityDpPerSec * dtSec;
+      if (_cycleDp > 0 && _scrollDp >= _cycleDp) {
+        _scrollDp %= _cycleDp;
+      }
     });
   }
 
   @override
   void dispose() {
     _ticker.dispose();
+    _clearShaderCache(deferDispose: false);
     _glyphStrip?.dispose();
     super.dispose();
   }
@@ -111,6 +147,7 @@ class _OpticalLedViewState extends State<OpticalLedView>
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
     final metrics = SmartDistanceCalculator.resolve(widget.config);
+    final fragmentShader = _resolveShader(widget.config.surfaceType);
 
     return Semantics(
       label: l10n.ledPreviewSemantics(widget.config.activeText),
@@ -120,6 +157,17 @@ class _OpticalLedViewState extends State<OpticalLedView>
             final cellDp = constraints.maxHeight > 0
                 ? constraints.maxHeight / metrics.matrixRows
                 : 8.0;
+            final repeatCells = switch (widget.config.scrollDirection) {
+              ScrollDirection.left ||
+              ScrollDirection.right =>
+                (_glyphStrip?.widthCells ?? metrics.matrixRows * 2).toDouble(),
+              ScrollDirection.up ||
+              ScrollDirection.down =>
+                (_glyphStrip?.heightCells ?? metrics.matrixRows).toDouble(),
+              ScrollDirection.staticCenter => 0.0,
+            };
+            _cycleDp = cellDp > 0 && repeatCells > 0 ? repeatCells * cellDp : 0;
+
             final deltaCells = cellDp > 0 ? _scrollDp / cellDp : 0.0;
             final (cellX, cellY) = switch (widget.config.scrollDirection) {
               ScrollDirection.left => (deltaCells, 0.0),
@@ -150,7 +198,7 @@ class _OpticalLedViewState extends State<OpticalLedView>
                 painter: OpticalLedPainter(
                   scene: scene,
                   glyphImage: _glyphStrip?.image,
-                  shaderBundle: widget.shaderBundle,
+                  fragmentShader: fragmentShader,
                 ),
               ),
             );
