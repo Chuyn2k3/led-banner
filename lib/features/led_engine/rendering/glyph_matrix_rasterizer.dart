@@ -1,0 +1,65 @@
+import 'dart:math' as math;
+import 'dart:ui' as ui;
+
+import 'package:flutter/painting.dart';
+
+final class RasterizedGlyphStrip {
+  const RasterizedGlyphStrip({
+    required this.image,
+    required this.widthCells,
+    required this.heightCells,
+  });
+
+  final ui.Image image;
+  final int widthCells;
+  final int heightCells;
+
+  void dispose() {
+    image.dispose();
+  }
+}
+
+abstract final class GlyphMatrixRasterizer {
+  static Future<RasterizedGlyphStrip> rasterize({
+    required String text,
+    required int matrixRows,
+    required FontWeight fontWeight,
+  }) async {
+    final safeRows = matrixRows.clamp(8, 64);
+    final displayText = text.trim().isEmpty ? ' ' : '  $text   ';
+
+    final painter = TextPainter(
+      text: TextSpan(
+        text: displayText,
+        style: TextStyle(
+          color: const Color(0xFFFFFFFF),
+          fontSize: safeRows * 0.82,
+          fontWeight: fontWeight,
+          height: 1,
+        ),
+      ),
+      textDirection: TextDirection.ltr,
+      maxLines: 1,
+    )..layout();
+
+    final widthPx = math.max(safeRows * 2, painter.width.ceil());
+    final heightPx = safeRows;
+
+    final recorder = ui.PictureRecorder();
+    final canvas = Canvas(recorder);
+    final yOffset = (heightPx - painter.height) / 2.0;
+    painter
+      ..paint(canvas, Offset(0, yOffset))
+      ..dispose();
+
+    final picture = recorder.endRecording();
+    final image = await picture.toImage(widthPx, heightPx);
+    picture.dispose();
+
+    return RasterizedGlyphStrip(
+      image: image,
+      widthCells: widthPx,
+      heightCells: heightPx,
+    );
+  }
+}

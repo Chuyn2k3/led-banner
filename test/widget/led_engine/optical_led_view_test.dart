@@ -1,0 +1,101 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_localizations/flutter_localizations.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:led_banner_studio/features/led_engine/domain/banner_config.dart';
+import 'package:led_banner_studio/features/led_engine/presentation/optical_led_view.dart';
+import 'package:led_banner_studio/features/led_engine/rendering/shader_bundle.dart';
+import 'package:led_banner_studio/l10n/generated/app_localizations.dart';
+import 'package:led_banner_studio/theme/studio_theme_extension.dart';
+
+void main() {
+  group('OpticalLedView', () {
+    testWidgets(
+      'loads all 4 GLSL fragment shaders and renders with accessible semantics',
+      (tester) async {
+        final bundle = await ShaderBundle.load();
+        final config = BannerConfig.initial().copyWith(
+          cues: const [CueItem(id: '1', text: 'XIN CHÀO VIỆT NAM')],
+          isMirrored: true,
+        );
+
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: buildStudioDarkTheme(),
+            localizationsDelegates: const [
+              AppLocalizations.delegate,
+              GlobalMaterialLocalizations.delegate,
+              GlobalWidgetsLocalizations.delegate,
+              GlobalCupertinoLocalizations.delegate,
+            ],
+            supportedLocales: AppLocalizations.supportedLocales,
+            home: Scaffold(
+              body: SizedBox(
+                width: 320,
+                height: 180,
+                child: OpticalLedView(
+                  config: config,
+                  shaderBundle: bundle,
+                  beatLevel: 0.4,
+                ),
+              ),
+            ),
+          ),
+        );
+
+        await tester.pump(const Duration(milliseconds: 32));
+
+        expect(find.byType(OpticalLedView), findsOneWidget);
+        expect(
+          find.bySemanticsLabel(RegExp('XIN CHÀO VIỆT NAM')),
+          findsOneWidget,
+        );
+      },
+    );
+
+    testWidgets('exercises all 4 LedSurfaceType shaders during pump', (
+      tester,
+    ) async {
+      final bundle = await ShaderBundle.load();
+
+      for (final surface in LedSurfaceType.values) {
+        final config = BannerConfig.initial().copyWith(
+          cues: const [CueItem(id: '1', text: 'LIVE CONCERT')],
+          surfaceType: surface,
+          dotMaskShape: DotMaskShape.heart,
+        );
+
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: buildStudioDarkTheme(),
+            localizationsDelegates: const [
+              AppLocalizations.delegate,
+              GlobalMaterialLocalizations.delegate,
+              GlobalWidgetsLocalizations.delegate,
+              GlobalCupertinoLocalizations.delegate,
+            ],
+            supportedLocales: AppLocalizations.supportedLocales,
+            home: Scaffold(
+              body: SizedBox(
+                width: 320,
+                height: 180,
+                child: OpticalLedView(
+                  config: config,
+                  shaderBundle: bundle,
+                  beatLevel: 0.8,
+                ),
+              ),
+            ),
+          ),
+        );
+
+        await tester.pump(const Duration(milliseconds: 32));
+
+        expect(find.byType(OpticalLedView), findsOneWidget);
+        expect(
+          find.bySemanticsLabel(RegExp('LIVE CONCERT')),
+          findsOneWidget,
+        );
+      }
+    });
+  });
+}
