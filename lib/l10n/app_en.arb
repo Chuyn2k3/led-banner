@@ -1,0 +1,52 @@
+{
+  "@@locale": "en",
+  "appTitle": "LED Studio",
+  "presetsAction": "Presets",
+  "proBadge": "PRO",
+  "messagePlaceholder": "Enter banner message",
+  "displayAction": "Display",
+  "distanceNear": "3m",
+  "distanceMedium": "15m",
+  "distanceFar": "40m",
+  "distanceCustom": "Custom",
+  "beatToggle": "Beat",
+  "mirrorToggle": "Mirror",
+  "tabSurface": "Surface",
+  "tabCueList": "Cue List",
+  "tabSync": "Sync",
+  "surfaceRgbMatrix": "RGB Matrix",
+  "surfaceSplitFlap": "Split-Flap",
+  "surfaceNeonTube": "Neon Tube",
+  "surfaceDotMask": "Dot Mask",
+  "shapeDiamond": "Diamond",
+  "shapeStar": "Star",
+  "shapeHeart": "Heart",
+  "directionLeft": "Left",
+  "directionRight": "Right",
+  "directionUp": "Up",
+  "directionDown": "Down",
+  "directionStatic": "Static",
+  "speedLabel": "Speed",
+  "densityLabel": "Density",
+  "colorLabel": "Color",
+  "addCueAction": "Add Cue",
+  "cueIndexBadge": "Cue {current} of {total}",
+  "@cueIndexBadge": {
+    "placeholders": {
+      "current": { "type": "int" },
+      "total": { "type": "int" }
+    }
+  },
+  "holdToUnlockHint": "Hold 1.5s to unlock",
+  "lockNowAction": "Lock",
+  "exitStageAction": "Done",
+  "nextCueAction": "Next",
+  "prevCueAction": "Prev",
+  "syncPhaseTwoNotice": "Multi-device offline Crowd-Sync activates in Phase 2.",
+  "ledPreviewSemantics": "LED banner preview: {text}",
+  "@ledPreviewSemantics": {
+    "placeholders": {
+      "text": { "type": "String" }
+    }
+  }
+}
