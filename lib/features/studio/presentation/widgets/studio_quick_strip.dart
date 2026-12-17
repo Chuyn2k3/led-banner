@@ -94,33 +94,38 @@ class _QuickPill extends StatelessWidget {
           onTap: onTap,
           child: ConstrainedBox(
             constraints: const BoxConstraints(
+              minWidth: StudioTokens.minTapTarget,
               minHeight: StudioTokens.minTapTarget,
             ),
             child: Padding(
               padding: const EdgeInsetsDirectional.symmetric(
                 horizontal: StudioTokens.spaceMd,
               ),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Icon(
-                    icon,
-                    size: 15,
-                    color: isSelected ? theme.textPrimary : theme.textSecondary,
-                  ),
-                  const SizedBox(width: StudioTokens.spaceXs),
-                  Text(
-                    label,
-                    style: TextStyle(
+              child: ExcludeSemantics(
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(
+                      icon,
+                      size: 15,
                       color:
                           isSelected ? theme.textPrimary : theme.textSecondary,
-                      fontSize: 13,
-                      fontWeight:
-                          isSelected ? FontWeight.w600 : FontWeight.w500,
-                      fontFeatures: const [FontFeature.tabularFigures()],
                     ),
-                  ),
-                ],
+                    const SizedBox(width: StudioTokens.spaceXs),
+                    Text(
+                      label,
+                      style: TextStyle(
+                        color: isSelected
+                            ? theme.textPrimary
+                            : theme.textSecondary,
+                        fontSize: 13,
+                        fontWeight:
+                            isSelected ? FontWeight.w600 : FontWeight.w500,
+                        fontFeatures: const [FontFeature.tabularFigures()],
+                      ),
+                    ),
+                  ],
+                ),
               ),
             ),
           ),

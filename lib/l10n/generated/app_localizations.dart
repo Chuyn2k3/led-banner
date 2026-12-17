@@ -325,6 +325,60 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'LED banner preview: {text}'**
   String ledPreviewSemantics(String text);
+
+  /// No description provided for @clearMessageTooltip.
+  ///
+  /// In en, this message translates to:
+  /// **'Clear message'**
+  String get clearMessageTooltip;
+
+  /// No description provided for @removeCueTooltip.
+  ///
+  /// In en, this message translates to:
+  /// **'Remove cue'**
+  String get removeCueTooltip;
+
+  /// No description provided for @ledColorLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'LED color: {colorName}'**
+  String ledColorLabel(String colorName);
+
+  /// No description provided for @colorWhite.
+  ///
+  /// In en, this message translates to:
+  /// **'White'**
+  String get colorWhite;
+
+  /// No description provided for @colorMint.
+  ///
+  /// In en, this message translates to:
+  /// **'Mint'**
+  String get colorMint;
+
+  /// No description provided for @colorCyan.
+  ///
+  /// In en, this message translates to:
+  /// **'Cyan'**
+  String get colorCyan;
+
+  /// No description provided for @colorAmber.
+  ///
+  /// In en, this message translates to:
+  /// **'Amber'**
+  String get colorAmber;
+
+  /// No description provided for @colorRed.
+  ///
+  /// In en, this message translates to:
+  /// **'Red'**
+  String get colorRed;
+
+  /// No description provided for @colorMagenta.
+  ///
+  /// In en, this message translates to:
+  /// **'Magenta'**
+  String get colorMagenta;
 }
 
 class _AppLocalizationsDelegate

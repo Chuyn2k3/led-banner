@@ -254,13 +254,64 @@ class _MessageComposerBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final textField = _BannerTextField(
+      controller: controller,
+      onTextChanged: onTextChanged,
+      onClear: onClear,
+      onSubmitted: onDisplayPressed,
+    );
+    final displayButton = _DisplayActionButton(onPressed: onDisplayPressed);
+
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final scaledText = MediaQuery.textScalerOf(context).scale(14);
+        final useVertical = constraints.maxWidth < 340 || scaledText > 20;
+
+        if (useVertical) {
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              textField,
+              const SizedBox(height: StudioTokens.spaceSm),
+              displayButton,
+            ],
+          );
+        }
+
+        return Row(
+          children: [
+            Expanded(child: textField),
+            const SizedBox(width: StudioTokens.spaceSm),
+            displayButton,
+          ],
+        );
+      },
+    );
+  }
+}
+
+class _BannerTextField extends StatelessWidget {
+  const _BannerTextField({
+    required this.controller,
+    required this.onTextChanged,
+    required this.onClear,
+    required this.onSubmitted,
+  });
+
+  final TextEditingController controller;
+  final ValueChanged<String> onTextChanged;
+  final VoidCallback onClear;
+  final VoidCallback onSubmitted;
+
+  @override
+  Widget build(BuildContext context) {
     final theme = StudioThemeExtension.of(context);
     final l10n = AppLocalizations.of(context);
 
-    final textField = TextField(
+    return TextField(
       controller: controller,
       onChanged: onTextChanged,
-      onSubmitted: (_) => onDisplayPressed(),
+      onSubmitted: (_) => onSubmitted(),
       textInputAction: TextInputAction.go,
       style: TextStyle(
         color: theme.textPrimary,
@@ -290,6 +341,7 @@ class _MessageComposerBar extends StatelessWidget {
           builder: (context, value, _) {
             if (value.text.isEmpty) return const SizedBox.shrink();
             return IconButton(
+              tooltip: l10n.clearMessageTooltip,
               icon: Icon(
                 CupertinoIcons.xmark_circle_fill,
                 size: 18,
@@ -301,8 +353,20 @@ class _MessageComposerBar extends StatelessWidget {
         ),
       ),
     );
+  }
+}
 
-    final displayButton = Semantics(
+class _DisplayActionButton extends StatelessWidget {
+  const _DisplayActionButton({required this.onPressed});
+
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = StudioThemeExtension.of(context);
+    final l10n = AppLocalizations.of(context);
+
+    return Semantics(
       button: true,
       label: l10n.displayAction,
       child: Material(
@@ -310,7 +374,7 @@ class _MessageComposerBar extends StatelessWidget {
         borderRadius: StudioTokens.radiusMd,
         child: InkWell(
           borderRadius: StudioTokens.radiusMd,
-          onTap: onDisplayPressed,
+          onTap: onPressed,
           child: ConstrainedBox(
             constraints: const BoxConstraints(
               minHeight: StudioTokens.minTapTarget,
@@ -321,56 +385,32 @@ class _MessageComposerBar extends StatelessWidget {
                 horizontal: StudioTokens.spaceMd,
                 vertical: StudioTokens.spaceSm,
               ),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  Icon(
-                    CupertinoIcons.play_fill,
-                    size: 15,
-                    color: theme.actionPrimaryFg,
-                  ),
-                  const SizedBox(width: StudioTokens.spaceXs),
-                  Text(
-                    l10n.displayAction,
-                    style: TextStyle(
+              child: ExcludeSemantics(
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    Icon(
+                      CupertinoIcons.play_fill,
+                      size: 15,
                       color: theme.actionPrimaryFg,
-                      fontSize: 14,
-                      fontWeight: FontWeight.w700,
                     ),
-                  ),
-                ],
+                    const SizedBox(width: StudioTokens.spaceXs),
+                    Text(
+                      l10n.displayAction,
+                      style: TextStyle(
+                        color: theme.actionPrimaryFg,
+                        fontSize: 14,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ],
+                ),
               ),
             ),
           ),
         ),
       ),
-    );
-
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final scaledText = MediaQuery.textScalerOf(context).scale(14);
-        final useVertical = constraints.maxWidth < 340 || scaledText > 20;
-
-        if (useVertical) {
-          return Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              textField,
-              const SizedBox(height: StudioTokens.spaceSm),
-              displayButton,
-            ],
-          );
-        }
-
-        return Row(
-          children: [
-            Expanded(child: textField),
-            const SizedBox(width: StudioTokens.spaceSm),
-            displayButton,
-          ],
-        );
-      },
     );
   }
 }

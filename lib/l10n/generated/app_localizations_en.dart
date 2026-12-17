@@ -124,4 +124,33 @@ class AppLocalizationsEn extends AppLocalizations {
   String ledPreviewSemantics(String text) {
     return 'LED banner preview: $text';
   }
+
+  @override
+  String get clearMessageTooltip => 'Clear message';
+
+  @override
+  String get removeCueTooltip => 'Remove cue';
+
+  @override
+  String ledColorLabel(String colorName) {
+    return 'LED color: $colorName';
+  }
+
+  @override
+  String get colorWhite => 'White';
+
+  @override
+  String get colorMint => 'Mint';
+
+  @override
+  String get colorCyan => 'Cyan';
+
+  @override
+  String get colorAmber => 'Amber';
+
+  @override
+  String get colorRed => 'Red';
+
+  @override
+  String get colorMagenta => 'Magenta';
 }

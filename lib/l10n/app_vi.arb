@@ -37,5 +37,14 @@
   "nextCueAction": "Tiếp",
   "prevCueAction": "Lùi",
   "syncPhaseTwoNotice": "Đồng bộ nhiều máy không cần mạng sẽ mở ở Chặng 2.",
-  "ledPreviewSemantics": "Khung xem trước bảng LED: {text}"
+  "ledPreviewSemantics": "Khung xem trước bảng LED: {text}",
+  "clearMessageTooltip": "Xóa nội dung",
+  "removeCueTooltip": "Xóa câu",
+  "ledColorLabel": "Màu LED: {colorName}",
+  "colorWhite": "Trắng",
+  "colorMint": "Xanh bạc hà",
+  "colorCyan": "Xanh lơ",
+  "colorAmber": "Vàng hổ phách",
+  "colorRed": "Đỏ",
+  "colorMagenta": "Hồng tím"
 }

@@ -124,4 +124,33 @@ class AppLocalizationsVi extends AppLocalizations {
   String ledPreviewSemantics(String text) {
     return 'Khung xem trước bảng LED: $text';
   }
+
+  @override
+  String get clearMessageTooltip => 'Xóa nội dung';
+
+  @override
+  String get removeCueTooltip => 'Xóa câu';
+
+  @override
+  String ledColorLabel(String colorName) {
+    return 'Màu LED: $colorName';
+  }
+
+  @override
+  String get colorWhite => 'Trắng';
+
+  @override
+  String get colorMint => 'Xanh bạc hà';
+
+  @override
+  String get colorCyan => 'Xanh lơ';
+
+  @override
+  String get colorAmber => 'Vàng hổ phách';
+
+  @override
+  String get colorRed => 'Đỏ';
+
+  @override
+  String get colorMagenta => 'Hồng tím';
 }

@@ -50,30 +50,11 @@ class _StudioControlCardState extends ConsumerState<StudioControlCard> {
                 if (next != null) setState(() => _activeTab = next);
               },
               children: {
-                StudioDrawerTab.surface: Padding(
-                  padding: const EdgeInsetsDirectional.symmetric(vertical: 6),
-                  child: Text(
-                    l10n.tabSurface,
-                    textAlign: TextAlign.center,
-                    style: TextStyle(color: theme.textPrimary, fontSize: 13),
-                  ),
-                ),
-                StudioDrawerTab.cueList: Padding(
-                  padding: const EdgeInsetsDirectional.symmetric(vertical: 6),
-                  child: Text(
-                    l10n.tabCueList,
-                    textAlign: TextAlign.center,
-                    style: TextStyle(color: theme.textPrimary, fontSize: 13),
-                  ),
-                ),
-                StudioDrawerTab.sync: Padding(
-                  padding: const EdgeInsetsDirectional.symmetric(vertical: 6),
-                  child: Text(
-                    l10n.tabSync,
-                    textAlign: TextAlign.center,
-                    style: TextStyle(color: theme.textPrimary, fontSize: 13),
-                  ),
-                ),
+                StudioDrawerTab.surface:
+                    _SegmentTabLabel(label: l10n.tabSurface),
+                StudioDrawerTab.cueList:
+                    _SegmentTabLabel(label: l10n.tabCueList),
+                StudioDrawerTab.sync: _SegmentTabLabel(label: l10n.tabSync),
               },
             ),
             const SizedBox(height: StudioTokens.spaceMd),
@@ -95,6 +76,27 @@ class _StudioControlCardState extends ConsumerState<StudioControlCard> {
   }
 }
 
+class _SegmentTabLabel extends StatelessWidget {
+  const _SegmentTabLabel({required this.label});
+
+  final String label;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = StudioThemeExtension.of(context);
+    return ConstrainedBox(
+      constraints: const BoxConstraints(minHeight: StudioTokens.minTapTarget),
+      child: Center(
+        child: Text(
+          label,
+          textAlign: TextAlign.center,
+          style: TextStyle(color: theme.textPrimary, fontSize: 13),
+        ),
+      ),
+    );
+  }
+}
+
 class _SurfacePanel extends ConsumerWidget {
   const _SurfacePanel({required this.config});
 
@@ -102,25 +104,60 @@ class _SurfacePanel extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final l10n = AppLocalizations.of(context);
     final notifier = ref.read(bannerSessionProvider.notifier);
 
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        _SurfaceTypeSelector(
+          surfaceType: config.surfaceType,
+          dotMaskShape: config.dotMaskShape,
+          onSelectSurface: notifier.setSurfaceType,
+          onSelectDotShape: notifier.setDotMaskShape,
+        ),
+        const SizedBox(height: StudioTokens.spaceMd),
+        _DirectionSelector(
+          scrollDirection: config.scrollDirection,
+          onSelectDirection: notifier.setScrollDirection,
+        ),
+        const SizedBox(height: StudioTokens.spaceMd),
+        _ColorSwatchRow(
+          activeColor: config.primaryColor,
+          onSelectColor: notifier.setPrimaryColor,
+        ),
+        const SizedBox(height: StudioTokens.spaceMd),
+        _SpeedDensitySliders(
+          config: config,
+          onVelocityChanged: notifier.setCustomVelocity,
+          onMatrixRowsChanged: notifier.setCustomMatrixRows,
+        ),
+      ],
+    );
+  }
+}
+
+class _SurfaceTypeSelector extends StatelessWidget {
+  const _SurfaceTypeSelector({
+    required this.surfaceType,
+    required this.dotMaskShape,
+    required this.onSelectSurface,
+    required this.onSelectDotShape,
+  });
+
+  final LedSurfaceType surfaceType;
+  final DotMaskShape dotMaskShape;
+  final ValueChanged<LedSurfaceType> onSelectSurface;
+  final ValueChanged<DotMaskShape> onSelectDotShape;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
     final surfaces = [
       (LedSurfaceType.rgbMatrix, l10n.surfaceRgbMatrix, false),
       (LedSurfaceType.splitFlap, l10n.surfaceSplitFlap, true),
       (LedSurfaceType.neonTube, l10n.surfaceNeonTube, true),
       (LedSurfaceType.dotMask, l10n.surfaceDotMask, true),
     ];
-
-    final directions = [
-      (ScrollDirection.left, l10n.directionLeft),
-      (ScrollDirection.right, l10n.directionRight),
-      (ScrollDirection.up, l10n.directionUp),
-      (ScrollDirection.down, l10n.directionDown),
-      (ScrollDirection.staticCenter, l10n.directionStatic),
-    ];
-
-    final resolved = SmartDistanceCalculator.resolve(config);
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -133,12 +170,12 @@ class _SurfacePanel extends ConsumerWidget {
               _ChoiceTile(
                 label: title,
                 trailingBadge: isPro ? l10n.proBadge : null,
-                isSelected: config.surfaceType == type,
-                onTap: () => notifier.setSurfaceType(type),
+                isSelected: surfaceType == type,
+                onTap: () => onSelectSurface(type),
               ),
           ],
         ),
-        if (config.surfaceType == LedSurfaceType.dotMask) ...[
+        if (surfaceType == LedSurfaceType.dotMask) ...[
           const SizedBox(height: StudioTokens.spaceSm),
           Wrap(
             spacing: StudioTokens.spaceSm,
@@ -146,62 +183,131 @@ class _SurfacePanel extends ConsumerWidget {
             children: [
               _ChoiceTile(
                 label: l10n.shapeDiamond,
-                isSelected: config.dotMaskShape == DotMaskShape.diamond,
-                onTap: () => notifier.setDotMaskShape(DotMaskShape.diamond),
+                isSelected: dotMaskShape == DotMaskShape.diamond,
+                onTap: () => onSelectDotShape(DotMaskShape.diamond),
               ),
               _ChoiceTile(
                 label: l10n.shapeStar,
-                isSelected: config.dotMaskShape == DotMaskShape.star,
-                onTap: () => notifier.setDotMaskShape(DotMaskShape.star),
+                isSelected: dotMaskShape == DotMaskShape.star,
+                onTap: () => onSelectDotShape(DotMaskShape.star),
               ),
               _ChoiceTile(
                 label: l10n.shapeHeart,
-                isSelected: config.dotMaskShape == DotMaskShape.heart,
-                onTap: () => notifier.setDotMaskShape(DotMaskShape.heart),
+                isSelected: dotMaskShape == DotMaskShape.heart,
+                onTap: () => onSelectDotShape(DotMaskShape.heart),
               ),
             ],
           ),
         ],
-        const SizedBox(height: StudioTokens.spaceMd),
-        Wrap(
-          spacing: StudioTokens.spaceXs,
-          runSpacing: StudioTokens.spaceXs,
-          children: [
-            for (final (dir, label) in directions)
-              _ChoiceTile(
-                label: label,
-                isSelected: config.scrollDirection == dir,
-                onTap: () => notifier.setScrollDirection(dir),
-              ),
-          ],
-        ),
-        const SizedBox(height: StudioTokens.spaceMd),
-        Wrap(
-          spacing: StudioTokens.spaceSm,
-          runSpacing: StudioTokens.spaceSm,
-          children: [
-            for (final swatch in StudioTokens.ledSwatches)
-              _ColorSwatchButton(
-                color: swatch,
-                isSelected: config.primaryColor == swatch,
-                onTap: () => notifier.setPrimaryColor(swatch),
-              ),
-          ],
-        ),
-        const SizedBox(height: StudioTokens.spaceMd),
+      ],
+    );
+  }
+}
+
+class _DirectionSelector extends StatelessWidget {
+  const _DirectionSelector({
+    required this.scrollDirection,
+    required this.onSelectDirection,
+  });
+
+  final ScrollDirection scrollDirection;
+  final ValueChanged<ScrollDirection> onSelectDirection;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    final directions = [
+      (ScrollDirection.left, l10n.directionLeft),
+      (ScrollDirection.right, l10n.directionRight),
+      (ScrollDirection.up, l10n.directionUp),
+      (ScrollDirection.down, l10n.directionDown),
+      (ScrollDirection.staticCenter, l10n.directionStatic),
+    ];
+
+    return Wrap(
+      spacing: StudioTokens.spaceXs,
+      runSpacing: StudioTokens.spaceXs,
+      children: [
+        for (final (dir, label) in directions)
+          _ChoiceTile(
+            label: label,
+            isSelected: scrollDirection == dir,
+            onTap: () => onSelectDirection(dir),
+          ),
+      ],
+    );
+  }
+}
+
+class _ColorSwatchRow extends StatelessWidget {
+  const _ColorSwatchRow({
+    required this.activeColor,
+    required this.onSelectColor,
+  });
+
+  final Color activeColor;
+  final ValueChanged<Color> onSelectColor;
+
+  String _colorNameFor(AppLocalizations l10n, Color swatch) {
+    if (swatch == StudioTokens.ledSwatches[0]) return l10n.colorWhite;
+    if (swatch == StudioTokens.ledSwatches[1]) return l10n.colorMint;
+    if (swatch == StudioTokens.ledSwatches[2]) return l10n.colorCyan;
+    if (swatch == StudioTokens.ledSwatches[3]) return l10n.colorAmber;
+    if (swatch == StudioTokens.ledSwatches[4]) return l10n.colorRed;
+    if (swatch == StudioTokens.ledSwatches[5]) return l10n.colorMagenta;
+    return swatch.value.toRadixString(16);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    return Wrap(
+      spacing: StudioTokens.spaceSm,
+      runSpacing: StudioTokens.spaceSm,
+      children: [
+        for (final swatch in StudioTokens.ledSwatches)
+          _ColorSwatchButton(
+            color: swatch,
+            semanticLabel: l10n.ledColorLabel(_colorNameFor(l10n, swatch)),
+            isSelected: activeColor == swatch,
+            onTap: () => onSelectColor(swatch),
+          ),
+      ],
+    );
+  }
+}
+
+class _SpeedDensitySliders extends StatelessWidget {
+  const _SpeedDensitySliders({
+    required this.config,
+    required this.onVelocityChanged,
+    required this.onMatrixRowsChanged,
+  });
+
+  final BannerConfig config;
+  final ValueChanged<double> onVelocityChanged;
+  final ValueChanged<int> onMatrixRowsChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    final resolved = SmartDistanceCalculator.resolve(config);
+
+    return Column(
+      children: [
         _MetricSliderRow(
           label: l10n.speedLabel,
           value: resolved.velocityDpPerSec,
           min: 60,
           max: 420,
-          onChanged: notifier.setCustomVelocity,
+          onChanged: onVelocityChanged,
         ),
         _MetricSliderRow(
           label: l10n.densityLabel,
           value: resolved.matrixRows.toDouble(),
           min: 10,
           max: 40,
-          onChanged: (v) => notifier.setCustomMatrixRows(v.round()),
+          onChanged: (v) => onMatrixRowsChanged(v.round()),
         ),
       ],
     );
@@ -266,48 +372,70 @@ class _ChoiceTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = StudioThemeExtension.of(context);
-    return Material(
-      color: theme.surfaceControl,
-      shape: RoundedRectangleBorder(
-        borderRadius: StudioTokens.radiusSm,
-        side: BorderSide(
-          color: isSelected ? theme.borderActive : theme.borderHairline,
-        ),
-      ),
-      child: InkWell(
-        borderRadius: StudioTokens.radiusSm,
-        onTap: onTap,
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(
-            minHeight: StudioTokens.minTapTarget,
+    final semanticLabel =
+        trailingBadge == null ? label : '$label $trailingBadge';
+
+    return Semantics(
+      button: true,
+      selected: isSelected,
+      label: semanticLabel,
+      child: Material(
+        color: theme.surfaceControl,
+        shape: RoundedRectangleBorder(
+          borderRadius: StudioTokens.radiusSm,
+          side: BorderSide(
+            color: isSelected ? theme.borderActive : theme.borderHairline,
           ),
-          child: Padding(
-            padding: const EdgeInsetsDirectional.symmetric(
-              horizontal: StudioTokens.spaceMd,
+        ),
+        child: InkWell(
+          borderRadius: StudioTokens.radiusSm,
+          onTap: onTap,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(
+              minWidth: StudioTokens.minTapTarget,
+              minHeight: StudioTokens.minTapTarget,
             ),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(
-                  label,
-                  style: TextStyle(
-                    color: isSelected ? theme.textPrimary : theme.textSecondary,
-                    fontSize: 13,
-                    fontWeight: isSelected ? FontWeight.w600 : FontWeight.w500,
-                  ),
-                ),
-                if (trailingBadge != null) ...[
-                  const SizedBox(width: StudioTokens.spaceXs),
-                  Text(
-                    trailingBadge!,
-                    style: TextStyle(
-                      color: theme.textSecondary,
-                      fontSize: 10,
-                      fontWeight: FontWeight.w700,
+            child: Padding(
+              padding: const EdgeInsetsDirectional.symmetric(
+                horizontal: StudioTokens.spaceMd,
+              ),
+              child: ExcludeSemantics(
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    if (isSelected) ...[
+                      Icon(
+                        CupertinoIcons.checkmark,
+                        size: 12,
+                        color: theme.textPrimary,
+                      ),
+                      const SizedBox(width: StudioTokens.spaceXs),
+                    ],
+                    Text(
+                      label,
+                      style: TextStyle(
+                        color: isSelected
+                            ? theme.textPrimary
+                            : theme.textSecondary,
+                        fontSize: 13,
+                        fontWeight:
+                            isSelected ? FontWeight.w600 : FontWeight.w500,
+                      ),
                     ),
-                  ),
-                ],
-              ],
+                    if (trailingBadge != null) ...[
+                      const SizedBox(width: StudioTokens.spaceXs),
+                      Text(
+                        trailingBadge!,
+                        style: TextStyle(
+                          color: theme.textSecondary,
+                          fontSize: 10,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
             ),
           ),
         ),
@@ -319,11 +447,13 @@ class _ChoiceTile extends StatelessWidget {
 class _ColorSwatchButton extends StatelessWidget {
   const _ColorSwatchButton({
     required this.color,
+    required this.semanticLabel,
     required this.isSelected,
     required this.onTap,
   });
 
   final Color color;
+  final String semanticLabel;
   final bool isSelected;
   final VoidCallback onTap;
 
@@ -333,23 +463,30 @@ class _ColorSwatchButton extends StatelessWidget {
     return Semantics(
       button: true,
       selected: isSelected,
-      label: 'LED color ${color.value.toRadixString(16)}',
-      child: GestureDetector(
-        onTap: onTap,
-        child: SizedBox(
-          width: StudioTokens.minTapTarget,
-          height: StudioTokens.minTapTarget,
-          child: Center(
-            child: DecoratedBox(
-              decoration: BoxDecoration(
-                color: color,
-                shape: BoxShape.circle,
-                border: Border.all(
-                  color: isSelected ? theme.textPrimary : theme.borderHairline,
-                  width: isSelected ? 2.5 : 1,
+      label: semanticLabel,
+      child: SizedBox(
+        width: StudioTokens.minTapTarget,
+        height: StudioTokens.minTapTarget,
+        child: Material(
+          type: MaterialType.transparency,
+          child: InkWell(
+            customBorder: const CircleBorder(),
+            onTap: onTap,
+            child: ExcludeSemantics(
+              child: Center(
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    color: color,
+                    shape: BoxShape.circle,
+                    border: Border.all(
+                      color:
+                          isSelected ? theme.textPrimary : theme.borderHairline,
+                      width: isSelected ? 2.5 : 1,
+                    ),
+                  ),
+                  child: const SizedBox(width: 28, height: 28),
                 ),
               ),
-              child: const SizedBox(width: 28, height: 28),
             ),
           ),
         ),
@@ -369,7 +506,6 @@ class _CueListPanel extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final theme = StudioThemeExtension.of(context);
     final l10n = AppLocalizations.of(context);
     final notifier = ref.read(bannerSessionProvider.notifier);
 
@@ -377,68 +513,19 @@ class _CueListPanel extends ConsumerWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         for (var i = 0; i < config.cues.length; i++)
-          Padding(
-            padding: const EdgeInsetsDirectional.only(
-              bottom: StudioTokens.spaceXs,
-            ),
-            child: Material(
-              color: theme.surfaceControl,
-              shape: RoundedRectangleBorder(
-                borderRadius: StudioTokens.radiusSm,
-                side: BorderSide(
-                  color: i == config.activeCueIndex
-                      ? theme.borderActive
-                      : theme.borderHairline,
-                ),
-              ),
-              child: InkWell(
-                borderRadius: StudioTokens.radiusSm,
-                onTap: () {
-                  notifier.selectCue(i);
-                  onCueSelected(config.cues[i].text);
-                },
-                child: ConstrainedBox(
-                  constraints: const BoxConstraints(
-                    minHeight: StudioTokens.minTapTarget,
-                  ),
-                  child: Padding(
-                    padding: const EdgeInsetsDirectional.symmetric(
-                      horizontal: StudioTokens.spaceMd,
-                    ),
-                    child: Row(
-                      children: [
-                        Expanded(
-                          child: Text(
-                            '${i + 1}. ${config.cues[i].text}',
-                            style: TextStyle(
-                              color: theme.textPrimary,
-                              fontSize: 13,
-                              fontFeatures: const [
-                                FontFeature.tabularFigures(),
-                              ],
-                            ),
-                          ),
-                        ),
-                        if (config.cues.length > 1)
-                          IconButton(
-                            icon: Icon(
-                              CupertinoIcons.minus_circle,
-                              size: 18,
-                              color: theme.textSecondary,
-                            ),
-                            onPressed: () {
-                              notifier.removeCueAt(i);
-                              onCueSelected(
-                                ref.read(bannerSessionProvider).activeText,
-                              );
-                            },
-                          ),
-                      ],
-                    ),
-                  ),
-                ),
-              ),
-            ),
+          _CueRowTile(
+            index: i,
+            cueText: config.cues[i].text,
+            isSelected: i == config.activeCueIndex,
+            canRemove: config.cues.length > 1,
+            onSelect: () {
+              notifier.selectCue(i);
+              onCueSelected(config.cues[i].text);
+            },
+            onRemove: () {
+              notifier.removeCueAt(i);
+              onCueSelected(ref.read(bannerSessionProvider).activeText);
+            },
           ),
         const SizedBox(height: StudioTokens.spaceXs),
         OutlinedButton.icon(
@@ -451,6 +538,110 @@ class _CueListPanel extends ConsumerWidget {
           label: Text(l10n.addCueAction),
         ),
       ],
+    );
+  }
+}
+
+class _CueRowTile extends StatelessWidget {
+  const _CueRowTile({
+    required this.index,
+    required this.cueText,
+    required this.isSelected,
+    required this.canRemove,
+    required this.onSelect,
+    required this.onRemove,
+  });
+
+  final int index;
+  final String cueText;
+  final bool isSelected;
+  final bool canRemove;
+  final VoidCallback onSelect;
+  final VoidCallback onRemove;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = StudioThemeExtension.of(context);
+    final l10n = AppLocalizations.of(context);
+    final displayText = '${index + 1}. $cueText';
+
+    return Padding(
+      padding: const EdgeInsetsDirectional.only(bottom: StudioTokens.spaceXs),
+      child: Material(
+        color: theme.surfaceControl,
+        shape: RoundedRectangleBorder(
+          borderRadius: StudioTokens.radiusSm,
+          side: BorderSide(
+            color: isSelected ? theme.borderActive : theme.borderHairline,
+          ),
+        ),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(
+            minHeight: StudioTokens.minTapTarget,
+          ),
+          child: Row(
+            children: [
+              Expanded(
+                child: Semantics(
+                  button: true,
+                  selected: isSelected,
+                  label: displayText,
+                  child: InkWell(
+                    borderRadius: StudioTokens.radiusSm,
+                    onTap: onSelect,
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(
+                        minHeight: StudioTokens.minTapTarget,
+                      ),
+                      child: Padding(
+                        padding: const EdgeInsetsDirectional.symmetric(
+                          horizontal: StudioTokens.spaceMd,
+                        ),
+                        child: ExcludeSemantics(
+                          child: Row(
+                            children: [
+                              if (isSelected) ...[
+                                Icon(
+                                  CupertinoIcons.play_fill,
+                                  size: 11,
+                                  color: theme.textPrimary,
+                                ),
+                                const SizedBox(width: StudioTokens.spaceXs),
+                              ],
+                              Expanded(
+                                child: Text(
+                                  displayText,
+                                  style: TextStyle(
+                                    color: theme.textPrimary,
+                                    fontSize: 13,
+                                    fontFeatures: const [
+                                      FontFeature.tabularFigures(),
+                                    ],
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+              if (canRemove)
+                IconButton(
+                  tooltip: l10n.removeCueTooltip,
+                  icon: Icon(
+                    CupertinoIcons.minus_circle,
+                    size: 18,
+                    color: theme.textSecondary,
+                  ),
+                  onPressed: onRemove,
+                ),
+            ],
+          ),
+        ),
+      ),
     );
   }
 }

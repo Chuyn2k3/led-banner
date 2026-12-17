@@ -48,5 +48,19 @@
     "placeholders": {
       "text": { "type": "String" }
     }
-  }
+  },
+  "clearMessageTooltip": "Clear message",
+  "removeCueTooltip": "Remove cue",
+  "ledColorLabel": "LED color: {colorName}",
+  "@ledColorLabel": {
+    "placeholders": {
+      "colorName": { "type": "String" }
+    }
+  },
+  "colorWhite": "White",
+  "colorMint": "Mint",
+  "colorCyan": "Cyan",
+  "colorAmber": "Amber",
+  "colorRed": "Red",
+  "colorMagenta": "Magenta"
 }
