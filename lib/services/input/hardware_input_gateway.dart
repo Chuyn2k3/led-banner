@@ -24,7 +24,11 @@ final class ShakeDetectorMath {
   ShakeDetectorMath({
     this.thresholdMetersPerSecSq = 14.0,
     this.cooldownMs = 800,
-  });
+  })  : assert(
+          thresholdMetersPerSecSq.isFinite && thresholdMetersPerSecSq > 0,
+          'thresholdMetersPerSecSq must be finite and > 0',
+        ),
+        assert(cooldownMs >= 0, 'cooldownMs must be >= 0');
 
   final double thresholdMetersPerSecSq;
   final int cooldownMs;

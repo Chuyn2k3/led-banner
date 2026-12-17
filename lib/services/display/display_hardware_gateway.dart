@@ -30,6 +30,14 @@ final class SystemDisplayHardwareGateway implements DisplayHardwareGateway {
       }
       return const Ok(null);
     } on PlatformException {
+      try {
+        await SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
+        await SystemChrome.setPreferredOrientations(const [
+          DeviceOrientation.portraitUp,
+        ]);
+      } on PlatformException {
+        // Best-effort rollback only; surface the original enter failure.
+      }
       return const Err(DisplayHardwareFailure('stage_enter_failed'));
     }
   }
