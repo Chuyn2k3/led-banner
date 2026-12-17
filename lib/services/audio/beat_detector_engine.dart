@@ -245,7 +245,7 @@ final class TapTempoEstimator {
   /// Maximum elapsed gap in milliseconds before interval history resets.
   final int maxGapMs;
 
-  /// Maximum number of recent intervals averaged for BPM estimation.
+  /// Maximum number of recent intervals used for median BPM estimation.
   final int maxIntervals;
 
   /// Initial fallback BPM before two taps are recorded.
@@ -283,9 +283,12 @@ final class TapTempoEstimator {
       _intervals.removeFirst();
     }
 
-    final sumMs = _intervals.fold<int>(0, (sum, value) => sum + value);
-    final avgIntervalMs = sumMs / _intervals.length;
-    final rawBpm = 60000.0 / avgIntervalMs;
+    final sorted = _intervals.toList()..sort();
+    final mid = sorted.length ~/ 2;
+    final medianIntervalMs = sorted.length.isOdd
+        ? sorted[mid].toDouble()
+        : (sorted[mid - 1] + sorted[mid]) / 2;
+    final rawBpm = 60000.0 / medianIntervalMs;
     return _currentBpm = rawBpm.clamp(minBpm, maxBpm);
   }
 

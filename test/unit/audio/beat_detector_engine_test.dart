@@ -296,5 +296,37 @@ void main() {
         ..recordTap(1000);
       expect(estimator.recordTap(3000), equals(40.0));
     });
+
+    test('uses median interval to reject outliers and handle even counts', () {
+      final estimator = TapTempoEstimator()
+        ..recordTap(1000)
+        ..recordTap(1500) // 500ms
+        ..recordTap(2000); // 500ms
+      // Add an 800ms outlier -> sorted [500, 500, 800] -> median 500ms = 120.0 BPM.
+      expect(estimator.recordTap(2800), closeTo(120.0, 1e-6));
+
+      // Even-length median: [400, 500] -> (400 + 500) / 2 = 450ms -> 60000 / 450 BPM.
+      estimator
+        ..reset()
+        ..recordTap(1000)
+        ..recordTap(1500); // 500ms
+      expect(estimator.recordTap(1900), closeTo(60000.0 / 450.0, 1e-6));
+    });
+
+    test('evicts oldest intervals beyond the 5-interval rolling cap', () {
+      final estimator = TapTempoEstimator()
+        ..recordTap(0)
+        ..recordTap(600)
+        ..recordTap(1200)
+        ..recordTap(1800)
+        ..recordTap(2400)
+        ..recordTap(3000) // 5 x 600ms intervals
+        ..recordTap(3400) // 400ms (evicts 1st 600ms -> [600,600,600,600,400])
+        ..recordTap(3800); // 400ms (evicts 2nd 600ms -> [600,600,600,400,400])
+      expect(estimator.currentBpm, closeTo(100.0, 1e-6));
+
+      // 3rd 400ms evicts 3rd 600ms -> [600, 600, 400, 400, 400] -> median 400ms = 150.0 BPM.
+      expect(estimator.recordTap(4200), closeTo(150.0, 1e-6));
+    });
   });
 }
