@@ -1,5 +1,65 @@
 package com.ledstudio.app.led_banner_studio
 
 import io.flutter.embedding.android.FlutterActivity
+import io.flutter.embedding.engine.FlutterEngine
 
-class MainActivity: FlutterActivity()
+class MainActivity : FlutterActivity() {
+    private var displayHardwareHandler: DisplayHardwareHandler? = null
+    private var audioPcmHandler: AudioPcmHandler? = null
+    private var bleSyncHandler: BleSyncHandler? = null
+    private var videoExportHandler: VideoExportHandler? = null
+    private var iapHandler: IapHandler? = null
+    private var adsHandler: AdsHandler? = null
+
+    override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
+        super.configureFlutterEngine(flutterEngine)
+        disposeHandlers()
+
+        val messenger = flutterEngine.dartExecutor.binaryMessenger
+        displayHardwareHandler = DisplayHardwareHandler(this, messenger)
+        audioPcmHandler = AudioPcmHandler(this, messenger)
+        bleSyncHandler = BleSyncHandler(this, messenger)
+        videoExportHandler = VideoExportHandler(this, messenger)
+        iapHandler = IapHandler(messenger)
+        adsHandler = AdsHandler(messenger)
+    }
+
+    override fun onRequestPermissionsResult(
+        requestCode: Int,
+        permissions: Array<out String>,
+        grantResults: IntArray,
+    ) {
+        if (audioPcmHandler?.onRequestPermissionsResult(requestCode, permissions, grantResults) == true) {
+            return
+        }
+        if (bleSyncHandler?.onRequestPermissionsResult(requestCode, permissions, grantResults) == true) {
+            return
+        }
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+    }
+
+    override fun onDestroy() {
+        disposeHandlers()
+        super.onDestroy()
+    }
+
+    private fun disposeHandlers() {
+        displayHardwareHandler?.dispose()
+        displayHardwareHandler = null
+
+        audioPcmHandler?.dispose()
+        audioPcmHandler = null
+
+        bleSyncHandler?.dispose()
+        bleSyncHandler = null
+
+        videoExportHandler?.dispose()
+        videoExportHandler = null
+
+        iapHandler?.dispose()
+        iapHandler = null
+
+        adsHandler?.dispose()
+        adsHandler = null
+    }
+}
