@@ -48,8 +48,19 @@ final class SystemAudioBeatGateway implements AudioBeatGateway {
       _isRunning = true;
       final stream = _eventChannel
           .receiveBroadcastStream()
-          .where((Object? event) => event is List<Object?>)
+          .where(
+            (Object? event) =>
+                event is Float32List ||
+                event is Float64List ||
+                event is List<Object?>,
+          )
           .map<List<double>>((Object? event) {
+        if (event is Float32List) {
+          return event;
+        }
+        if (event is Float64List) {
+          return event;
+        }
         final raw = event! as List<Object?>;
         final samples = <double>[];
         for (final item in raw) {

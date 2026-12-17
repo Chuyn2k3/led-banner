@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:math' as math;
+import 'dart:typed_data';
 
 import 'package:clock/clock.dart';
 import 'package:flutter/services.dart';
@@ -125,6 +126,44 @@ void main() {
           (call) => throw PlatformException(code: 'err'),
         );
         await gateway.stopPcmStream();
+      },
+    );
+
+    test(
+      'passes Float32List EventChannel frames through directly without unboxing',
+      () async {
+        final messenger = TestDefaultBinaryMessengerBinding
+            .instance.defaultBinaryMessenger
+          ..setMockMethodCallHandler(methodChannel, (call) async => null);
+        final expected = Float32List.fromList(<double>[0, 0.5, -0.75, 1]);
+        messenger.setMockStreamHandler(
+          eventChannel,
+          MockStreamHandler.inline(
+            onListen: (arguments, events) {
+              events
+                ..success(expected)
+                ..endOfStream();
+            },
+          ),
+        );
+        addTearDown(() {
+          messenger
+            ..setMockMethodCallHandler(methodChannel, null)
+            ..setMockStreamHandler(eventChannel, null);
+        });
+
+        final gateway = SystemAudioBeatGateway();
+        addTearDown(gateway.dispose);
+
+        final result = await gateway.startPcmStream();
+        expect(result, isA<Ok<Stream<List<double>>, AudioBeatFailure>>());
+        final stream =
+            (result as Ok<Stream<List<double>>, AudioBeatFailure>).value;
+
+        final frames = await stream.toList();
+        expect(frames, hasLength(1));
+        expect(frames.single, isA<Float32List>());
+        expect(frames.single, orderedEquals(expected));
       },
     );
 

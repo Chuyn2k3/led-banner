@@ -56,13 +56,23 @@ class HardwareInputHandler(
             val linear = manager.getDefaultSensor(Sensor.TYPE_LINEAR_ACCELERATION)
             if (linear != null) {
                 usingLinearAcceleration = true
-                manager.registerListener(this, linear, SensorManager.SENSOR_DELAY_GAME)
+                manager.registerListener(
+                    this,
+                    linear,
+                    SensorManager.SENSOR_DELAY_UI,
+                    MAX_REPORT_LATENCY_US,
+                )
             } else {
                 val accelerometer = manager.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)
                 if (accelerometer != null) {
                     usingLinearAcceleration = false
                     hasGravity = false
-                    manager.registerListener(this, accelerometer, SensorManager.SENSOR_DELAY_GAME)
+                    manager.registerListener(
+                        this,
+                        accelerometer,
+                        SensorManager.SENSOR_DELAY_UI,
+                        MAX_REPORT_LATENCY_US,
+                    )
                 }
             }
         }
@@ -175,5 +185,6 @@ class HardwareInputHandler(
         private const val GRAVITY_FILTER_ALPHA = 0.8f
         private const val SHAKE_THRESHOLD_MPS2 = 14.0f
         private const val SHAKE_COOLDOWN_MS = 800L
+        private const val MAX_REPORT_LATENCY_US = 50_000
     }
 }

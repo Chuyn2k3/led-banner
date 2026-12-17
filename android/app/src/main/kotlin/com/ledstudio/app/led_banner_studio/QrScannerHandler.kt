@@ -95,6 +95,7 @@ class QrScannerHandler(
     private var yBuffer: ByteArray? = null
     private var lastEmittedText: String? = null
     private var lastEmitElapsedMs = 0L
+    private var lastDecodeMs = 0L
 
     init {
         methodChannel.setMethodCallHandler(this)
@@ -326,6 +327,11 @@ class QrScannerHandler(
                     ) {
                         return@setOnImageAvailableListener
                     }
+                    val nowMs = SystemClock.uptimeMillis()
+                    if ((nowMs - lastDecodeMs) < MIN_DECODE_INTERVAL_MS) {
+                        return@setOnImageAvailableListener
+                    }
+                    lastDecodeMs = nowMs
                     decodeImage(image, generation)
                 } finally {
                     image.close()
@@ -342,6 +348,7 @@ class QrScannerHandler(
         sessionStartedForGen = false
         lastEmittedText = null
         lastEmitElapsedMs = 0L
+        lastDecodeMs = 0L
         isScanning.set(true)
 
         dialog.show()
@@ -669,6 +676,7 @@ class QrScannerHandler(
         sessionStartedForGen = false
         lastEmittedText = null
         lastEmitElapsedMs = 0L
+        lastDecodeMs = 0L
         releaseCameraResources()
     }
 
@@ -740,5 +748,6 @@ class QrScannerHandler(
         private const val REQUEST_CODE_CAMERA = 4104
         private const val SCAN_WIDTH = 640
         private const val SCAN_HEIGHT = 480
+        private const val MIN_DECODE_INTERVAL_MS = 125L
     }
 }

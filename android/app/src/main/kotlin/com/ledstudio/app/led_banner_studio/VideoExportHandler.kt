@@ -47,6 +47,8 @@ class VideoExportHandler(
         val codec: MediaCodec,
         val muxer: MediaMuxer,
     ) {
+        val bufferInfo = MediaCodec.BufferInfo()
+        val yuvScratch = ByteArray(width * height * 3 / 2)
         val cancelled = AtomicBoolean(false)
         var frameIndex: Long = 0L
         var trackIndex: Int = -1
@@ -121,6 +123,7 @@ class VideoExportHandler(
                 postError(result, "encoder_unavailable", "Failed to create export directory.")
                 return@execute
             }
+            pruneStaleExportFiles(exportsDir)
 
             val sanitizedName = sanitizeFileName(outputFileName)
             val partFile = File(exportsDir, "$sanitizedName.part")
@@ -135,7 +138,7 @@ class VideoExportHandler(
                 val createdCodec = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_VIDEO_AVC)
                 codec = createdCodec
                 val colorFormat = selectColorFormat(createdCodec)
-                val bitrate = max(MIN_BITRATE_BPS, width * height * 6)
+                val bitrate = max(MIN_BITRATE_BPS, width * height * 3)
                 val format = MediaFormat.createVideoFormat(
                     MediaFormat.MIMETYPE_VIDEO_AVC,
                     width,
@@ -422,7 +425,14 @@ class VideoExportHandler(
         inputBuffer.clear()
         val semiPlanar =
             session.colorFormat == MediaCodecInfo.CodecCapabilities.COLOR_FormatYUV420SemiPlanar
-        writeRgbaToYuvBuffer(rgba, width, height, inputBuffer, semiPlanar = semiPlanar)
+        writeRgbaToYuvBuffer(
+            rgba = rgba,
+            width = width,
+            height = height,
+            scratch = session.yuvScratch,
+            dst = inputBuffer,
+            semiPlanar = semiPlanar,
+        )
         return expectedYuvSize
     }
 
@@ -430,6 +440,7 @@ class VideoExportHandler(
         rgba: ByteArray,
         width: Int,
         height: Int,
+        scratch: ByteArray,
         dst: ByteBuffer,
         semiPlanar: Boolean,
     ) {
@@ -448,7 +459,7 @@ class VideoExportHandler(
                 rgbaIndex += 4
 
                 val y = (((66 * r + 129 * g + 25 * b + 128) shr 8) + 16).coerceIn(0, 255)
-                dst.put(yRowOffset + i, y.toByte())
+                scratch[yRowOffset + i] = y.toByte()
 
                 if ((j and 1) == 0 && (i and 1) == 0) {
                     val u = (((-38 * r - 74 * g + 112 * b + 128) shr 8) + 128).coerceIn(0, 255)
@@ -456,18 +467,21 @@ class VideoExportHandler(
                     val uvCol = i shr 1
                     if (semiPlanar) {
                         val uvIndex = frameSize + uvRow * width + uvCol * 2
-                        dst.put(uvIndex, u.toByte())
-                        dst.put(uvIndex + 1, v.toByte())
+                        scratch[uvIndex] = u.toByte()
+                        scratch[uvIndex + 1] = v.toByte()
                     } else {
                         val uvIndex = uvRow * (width shr 1) + uvCol
-                        dst.put(uOffset + uvIndex, u.toByte())
-                        dst.put(vOffset + uvIndex, v.toByte())
+                        scratch[uOffset + uvIndex] = u.toByte()
+                        scratch[vOffset + uvIndex] = v.toByte()
                     }
                 }
             }
         }
+        val yuvSize = frameSize * 3 / 2
         dst.position(0)
-        dst.limit(frameSize * 3 / 2)
+        dst.put(scratch, 0, yuvSize)
+        dst.position(0)
+        dst.limit(yuvSize)
     }
 
     private fun writeRgbaToYuvImage(
@@ -516,7 +530,7 @@ class VideoExportHandler(
     }
 
     private fun drainEncoder(session: ExportSession, endOfStream: Boolean) {
-        val bufferInfo = MediaCodec.BufferInfo()
+        val bufferInfo = session.bufferInfo
         val deadlineNs = System.nanoTime() + EOS_DRAIN_TIMEOUT_NS
         while (true) {
             val status = session.codec.dequeueOutputBuffer(
@@ -609,6 +623,16 @@ class VideoExportHandler(
         }
     }
 
+    private fun pruneStaleExportFiles(exportsDir: File) {
+        val cutoffMs = System.currentTimeMillis() - STALE_EXPORT_MAX_AGE_MS
+        val files = exportsDir.listFiles() ?: return
+        for (file in files) {
+            if (file.isFile && file.lastModified() < cutoffMs) {
+                runCatching { file.delete() }
+            }
+        }
+    }
+
     private fun hasSufficientStorage(): Boolean {
         val cacheDir = activity.applicationContext.cacheDir
         return try {
@@ -693,5 +717,6 @@ class VideoExportHandler(
         private const val BUFFER_POLL_US = 10_000L
         private const val INPUT_TIMEOUT_NS = 5_000_000_000L
         private const val EOS_DRAIN_TIMEOUT_NS = 5_000_000_000L
+        private const val STALE_EXPORT_MAX_AGE_MS = 24L * 60L * 60L * 1000L
     }
 }

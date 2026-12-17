@@ -300,6 +300,7 @@ class AudioPcmHandler(
         val thread = Thread(
             {
                 val chunkBuffer = ShortArray(CHUNK_SIZE_SAMPLES)
+                val chunkFloats = FloatArray(CHUNK_SIZE_SAMPLES)
                 var filled = 0
                 try {
                     while (isRunning.get() &&
@@ -315,22 +316,28 @@ class AudioPcmHandler(
                             break
                         }
                         if (readCount == 0) {
+                            try {
+                                Thread.sleep(2)
+                            } catch (_: InterruptedException) {
+                                Thread.currentThread().interrupt()
+                                break
+                            }
                             continue
                         }
                         filled += readCount
                         if (filled == CHUNK_SIZE_SAMPLES) {
-                            val normalized = ArrayList<Double>(CHUNK_SIZE_SAMPLES)
                             for (i in 0 until CHUNK_SIZE_SAMPLES) {
-                                val sample = chunkBuffer[i] / 32768.0
-                                normalized.add(sample.coerceIn(-1.0, 1.0))
+                                val sample = chunkBuffer[i] / 32768.0f
+                                chunkFloats[i] = sample.coerceIn(-1.0f, 1.0f)
                             }
                             filled = 0
+                            val payload = chunkFloats.copyOf()
                             mainHandler.post {
                                 if (isRunning.get() &&
                                     !isDisposed &&
                                     generation == sessionGeneration.get()
                                 ) {
-                                    eventSink?.success(normalized)
+                                    eventSink?.success(payload)
                                 }
                             }
                         }

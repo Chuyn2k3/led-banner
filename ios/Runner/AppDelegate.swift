@@ -1,3 +1,4 @@
+import Accelerate
 import AVFoundation
 import CoreBluetooth
 import CoreMotion
@@ -161,7 +162,7 @@ private final class AudioPcmHandler: NSObject, FlutterStreamHandler {
   private var eventSink: FlutterEventSink?
   private var audioEngine: AVAudioEngine?
   private var isRunning = false
-  private var sampleBuffer: [Double] = []
+  private var sampleBuffer: [Float] = []
   private var permissionGeneration = 0
 
   init(messenger: FlutterBinaryMessenger) {
@@ -357,22 +358,34 @@ private final class AudioPcmHandler: NSObject, FlutterStreamHandler {
 
     processingQueue.sync {
       sampleBuffer.removeAll(keepingCapacity: true)
+      sampleBuffer.reserveCapacity(chunkSize * 4)
     }
 
     let ratio = targetFormat.sampleRate / inputFormat.sampleRate
+    let maxExpectedInputFrames = 8192
+    let convertedCapacity = AVAudioFrameCount(
+      max(chunkSize * 2, Int(ceil(Double(maxExpectedInputFrames) * ratio)) + 64)
+    )
+    guard let convertedBuffer = AVAudioPCMBuffer(
+      pcmFormat: targetFormat,
+      frameCapacity: convertedCapacity
+    ) else {
+      try? session.setActive(false, options: .notifyOthersOnDeactivation)
+      result(
+        FlutterError(
+          code: "audio_input_unavailable",
+          message: "Failed to allocate 16 kHz mono audio buffer.",
+          details: nil
+        )
+      )
+      return
+    }
+
     inputNode.installTap(onBus: 0, bufferSize: 1024, format: inputFormat) {
       [weak self] buffer, _ in
       guard let self, buffer.frameLength > 0 else { return }
 
-      let estimatedFrames = Int(ceil(Double(buffer.frameLength) * ratio)) + 16
-      let capacity = AVAudioFrameCount(max(1, estimatedFrames))
-      guard let convertedBuffer = AVAudioPCMBuffer(
-        pcmFormat: targetFormat,
-        frameCapacity: capacity
-      ) else {
-        return
-      }
-
+      convertedBuffer.frameLength = 0
       var convertError: NSError?
       var inputConsumed = false
       let status = converter.convert(to: convertedBuffer, error: &convertError) { _, outStatus in
@@ -393,25 +406,21 @@ private final class AudioPcmHandler: NSObject, FlutterStreamHandler {
       }
 
       let frameCount = Int(convertedBuffer.frameLength)
-      var samples = [Double]()
-      samples.reserveCapacity(frameCount)
+      var samples = [Float](repeating: 0.0, count: frameCount)
       for i in 0..<frameCount {
-        let value = Double(channelData[i])
-        if value.isFinite {
-          samples.append(min(1.0, max(-1.0, value)))
-        } else {
-          samples.append(0.0)
-        }
+        let value = channelData[i]
+        samples[i] = value.isFinite ? min(1.0, max(-1.0, value)) : 0.0
       }
 
       self.processingQueue.async { [weak self] in
         guard let self else { return }
         self.sampleBuffer.append(contentsOf: samples)
         while self.sampleBuffer.count >= self.chunkSize {
-          let chunk = Array(self.sampleBuffer.prefix(self.chunkSize))
+          let chunkData = self.sampleBuffer[0..<self.chunkSize].withUnsafeBytes { Data($0) }
           self.sampleBuffer.removeFirst(self.chunkSize)
+          let typedData = FlutterStandardTypedData(float32: chunkData)
           DispatchQueue.main.async { [weak self] in
-            self?.eventSink?(chunk)
+            self?.eventSink?(typedData)
           }
         }
       }
@@ -1468,6 +1477,7 @@ private final class VideoExportHandler {
         }
         return
       }
+      self.pruneStaleExportFiles(in: exportsDir)
 
       let sanitizedMp4Name = Self.sanitizeFileName(outputFileName)
       let partURL = exportsDir.appendingPathComponent("\(sanitizedMp4Name).part")
@@ -1491,7 +1501,7 @@ private final class VideoExportHandler {
         return
       }
 
-      let estimatedBitrate = max(2_500_000, width * height * 6)
+      let estimatedBitrate = max(2_500_000, width * height * 3)
       let videoSettings: [String: Any] = [
         AVVideoCodecKey: AVVideoCodecType.h264,
         AVVideoWidthKey: width,
@@ -1669,24 +1679,30 @@ private final class VideoExportHandler {
 
       CVPixelBufferLockBaseAddress(pixelBuffer, [])
       if let baseAddress = CVPixelBufferGetBaseAddress(pixelBuffer) {
-        let dstBase = baseAddress.assumingMemoryBound(to: UInt8.self)
         let dstBytesPerRow = CVPixelBufferGetBytesPerRow(pixelBuffer)
         let srcBytesPerRow = session.width * 4
+        let permuteMap: [UInt8] = [2, 1, 0, 3]
 
         rgbaData.withUnsafeBytes { rawBuffer in
-          guard let srcBase = rawBuffer.bindMemory(to: UInt8.self).baseAddress else { return }
-          for y in 0..<session.height {
-            let srcRow = srcBase.advanced(by: y * srcBytesPerRow)
-            let dstRow = dstBase.advanced(by: y * dstBytesPerRow)
-            var x = 0
-            while x < srcBytesPerRow {
-              dstRow[x] = srcRow[x + 2]
-              dstRow[x + 1] = srcRow[x + 1]
-              dstRow[x + 2] = srcRow[x]
-              dstRow[x + 3] = srcRow[x + 3]
-              x += 4
-            }
-          }
+          guard let srcBase = rawBuffer.baseAddress else { return }
+          var srcBuffer = vImage_Buffer(
+            data: UnsafeMutableRawPointer(mutating: srcBase),
+            height: vImagePixelCount(session.height),
+            width: vImagePixelCount(session.width),
+            rowBytes: srcBytesPerRow
+          )
+          var dstBuffer = vImage_Buffer(
+            data: baseAddress,
+            height: vImagePixelCount(session.height),
+            width: vImagePixelCount(session.width),
+            rowBytes: dstBytesPerRow
+          )
+          _ = vImagePermuteChannels_ARGB8888(
+            &srcBuffer,
+            &dstBuffer,
+            permuteMap,
+            vImage_Flags(kvImageNoFlags)
+          )
         }
       }
       CVPixelBufferUnlockBaseAddress(pixelBuffer, [])
@@ -1911,6 +1927,26 @@ private final class VideoExportHandler {
       cancelledSessionIds.insert(sessionId)
     }
     sessionsLock.unlock()
+  }
+
+  private func pruneStaleExportFiles(in exportsDir: URL) {
+    let cutoffDate = Date().addingTimeInterval(-24 * 60 * 60)
+    guard let fileURLs = try? FileManager.default.contentsOfDirectory(
+      at: exportsDir,
+      includingPropertiesForKeys: [.isRegularFileKey, .contentModificationDateKey],
+      options: []
+    ) else {
+      return
+    }
+    for fileURL in fileURLs {
+      guard let values = try? fileURL.resourceValues(forKeys: [.isRegularFileKey, .contentModificationDateKey]),
+            values.isRegularFile == true,
+            let modifiedAt = values.contentModificationDate,
+            modifiedAt < cutoffDate else {
+        continue
+      }
+      try? FileManager.default.removeItem(at: fileURL)
+    }
   }
 
   private func hasSufficientStorage() -> Bool {
@@ -2437,8 +2473,10 @@ private final class QrScannerHandler: NSObject,
     }
 
     let session = AVCaptureSession()
-    if session.canSetSessionPreset(.high) {
-      session.sessionPreset = .high
+    if session.canSetSessionPreset(.hd1280x720) {
+      session.sessionPreset = .hd1280x720
+    } else if session.canSetSessionPreset(.medium) {
+      session.sessionPreset = .medium
     }
 
     let input: AVCaptureDeviceInput
@@ -2688,12 +2726,23 @@ private final class AdsHandler {
 private final class HardwareInputHandler: NSObject, FlutterStreamHandler {
   private let eventChannel: FlutterEventChannel
   private let motionManager = CMMotionManager()
+  private let motionQueue: OperationQueue = {
+    let queue = OperationQueue()
+    queue.name = "com.ledstudio.app.hardware_input.motion"
+    queue.maxConcurrentOperationCount = 1
+    queue.qualityOfService = .utility
+    return queue
+  }()
 
   private var eventSink: FlutterEventSink?
   private var isListening = false
   private var isObservingVolume = false
   private var lastVolume: Float = 0.0
   private var lastShakeTimeMs: Int64 = 0
+  private var gravityX: Double = 0.0
+  private var gravityY: Double = 0.0
+  private var gravityZ: Double = 0.0
+  private var hasGravity = false
 
   init(messenger: FlutterBinaryMessenger) {
     eventChannel = FlutterEventChannel(
@@ -2711,7 +2760,12 @@ private final class HardwareInputHandler: NSObject, FlutterStreamHandler {
   func cleanup() {
     isListening = false
     eventSink = nil
-    motionManager.stopDeviceMotionUpdates()
+    motionManager.stopAccelerometerUpdates()
+    motionQueue.cancelAllOperations()
+    hasGravity = false
+    gravityX = 0.0
+    gravityY = 0.0
+    gravityZ = 0.0
     if isObservingVolume {
       AVAudioSession.sharedInstance().removeObserver(self, forKeyPath: "outputVolume")
       isObservingVolume = false
@@ -2719,15 +2773,39 @@ private final class HardwareInputHandler: NSObject, FlutterStreamHandler {
   }
 
   func onListen(withArguments arguments: Any?, eventSink events: @escaping FlutterEventSink) -> FlutterError? {
+    motionManager.stopAccelerometerUpdates()
+    motionQueue.cancelAllOperations()
     eventSink = events
     isListening = true
+    hasGravity = false
+    gravityX = 0.0
+    gravityY = 0.0
+    gravityZ = 0.0
+    lastShakeTimeMs = 0
 
-    if motionManager.isDeviceMotionAvailable {
-      motionManager.deviceMotionUpdateInterval = 1.0 / 30.0
-      motionManager.startDeviceMotionUpdates(to: .main) { [weak self] motion, _ in
-        guard let self, self.isListening, let motion else { return }
-        let acc = motion.userAcceleration
-        let magnitude = sqrt(acc.x * acc.x + acc.y * acc.y + acc.z * acc.z) * 9.80665
+    if motionManager.isAccelerometerAvailable {
+      motionManager.accelerometerUpdateInterval = 1.0 / 25.0
+      motionManager.startAccelerometerUpdates(to: motionQueue) { [weak self] data, _ in
+        guard let self, self.isListening, let data else { return }
+        let rawX = data.acceleration.x
+        let rawY = data.acceleration.y
+        let rawZ = data.acceleration.z
+        if !self.hasGravity {
+          self.gravityX = rawX
+          self.gravityY = rawY
+          self.gravityZ = rawZ
+          self.hasGravity = true
+          return
+        }
+        let alpha = 0.8
+        self.gravityX = alpha * self.gravityX + (1.0 - alpha) * rawX
+        self.gravityY = alpha * self.gravityY + (1.0 - alpha) * rawY
+        self.gravityZ = alpha * self.gravityZ + (1.0 - alpha) * rawZ
+
+        let ax = (rawX - self.gravityX) * 9.80665
+        let ay = (rawY - self.gravityY) * 9.80665
+        let az = (rawZ - self.gravityZ) * 9.80665
+        let magnitude = sqrt(ax * ax + ay * ay + az * az)
         guard magnitude.isFinite, magnitude >= 14.0 else { return }
 
         let nowMs = Int64(ProcessInfo.processInfo.systemUptime * 1000.0)
