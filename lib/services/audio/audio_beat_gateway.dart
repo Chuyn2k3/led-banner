@@ -36,8 +36,15 @@ final class SystemAudioBeatGateway implements AudioBeatGateway {
   @override
   Future<Result<Stream<List<double>>, AudioBeatFailure>>
       startPcmStream() async {
+    if (_isDisposed) {
+      return const Err(AudioInputUnavailable());
+    }
     try {
       await _channel.invokeMethod<void>('startPcmStream');
+      if (_isDisposed) {
+        await stopPcmStream();
+        return const Err(AudioInputUnavailable());
+      }
       _isRunning = true;
       final stream = _eventChannel
           .receiveBroadcastStream()
@@ -99,14 +106,22 @@ final class FakeAudioBeatGateway implements AudioBeatGateway {
   int startCount = 0;
   int stopCount = 0;
   bool isRunning = false;
+  bool _isDisposed = false;
 
   @override
   Future<Result<Stream<List<double>>, AudioBeatFailure>>
       startPcmStream() async {
+    if (_isDisposed) {
+      return const Err(AudioInputUnavailable());
+    }
     startCount++;
     final gate = startGate;
     if (gate != null && !gate.isCompleted) {
       await gate.future;
+    }
+    if (_isDisposed) {
+      await stopPcmStream();
+      return const Err(AudioInputUnavailable());
     }
     final outcome = startOutcome;
     if (outcome != null) {
@@ -131,6 +146,7 @@ final class FakeAudioBeatGateway implements AudioBeatGateway {
 
   @override
   void dispose() {
+    _isDisposed = true;
     isRunning = false;
     if (!_controller.isClosed) {
       unawaited(_controller.close());

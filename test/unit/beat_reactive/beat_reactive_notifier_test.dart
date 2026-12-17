@@ -127,6 +127,51 @@ void main() {
         await gateway.stopPcmStream();
       },
     );
+
+    test(
+      'returns AudioInputUnavailable and stops cleanly when disposed before or mid-await startPcmStream',
+      () async {
+        final messenger =
+            TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+        final invokedMethods = <String>[];
+        final startCompleter = Completer<void>();
+
+        messenger.setMockMethodCallHandler(methodChannel, (call) async {
+          invokedMethods.add(call.method);
+          if (call.method == 'startPcmStream') {
+            await startCompleter.future;
+          }
+          return null;
+        });
+        addTearDown(() {
+          messenger.setMockMethodCallHandler(methodChannel, null);
+        });
+
+        final gateway = SystemAudioBeatGateway();
+        final pendingStart = gateway.startPcmStream();
+        await Future<void>.delayed(Duration.zero);
+
+        gateway.dispose();
+        startCompleter.complete();
+
+        expect(
+          await pendingStart,
+          const Err<Stream<List<double>>, AudioBeatFailure>(
+            AudioInputUnavailable(),
+          ),
+        );
+        expect(invokedMethods, ['startPcmStream', 'stopPcmStream']);
+
+        // Calling startPcmStream after already disposed returns Err immediately
+        expect(
+          await gateway.startPcmStream(),
+          const Err<Stream<List<double>>, AudioBeatFailure>(
+            AudioInputUnavailable(),
+          ),
+        );
+        expect(invokedMethods, ['startPcmStream', 'stopPcmStream']);
+      },
+    );
   });
 
   group('BeatReactiveState', () {
@@ -381,6 +426,7 @@ void main() {
             closeTo(150.0, 1e-6),
           );
 
+          final stopCountBeforeFallbackPause = gateway.stopCount;
           await notifier.pauseForLifecycle();
           final fallbackPaused = container.read(beatReactiveProvider);
           expect(fallbackPaused.isPaused, isTrue);
@@ -388,6 +434,7 @@ void main() {
           expect(fallbackPaused.bpm, closeTo(150.0, 1e-6));
           expect(fallbackPaused.failure, const MicPermissionDenied());
           expect(fallbackPaused.beatLevel, 0.0);
+          expect(gateway.stopCount, stopCountBeforeFallbackPause);
 
           await notifier.resumeFromLifecycle();
           final fallbackResumed = container.read(beatReactiveProvider);
@@ -476,6 +523,164 @@ void main() {
             container.read(beatReactiveProvider),
             const BeatReactiveState.inactive(),
           );
+          expect(gateway.isRunning, isFalse);
+          expect(gateway.stopCount, greaterThanOrEqualTo(1));
+        } finally {
+          container.dispose();
+          gateway.dispose();
+        }
+      },
+    );
+
+    testWidgets(
+      'deduplicates concurrent setEnabled(true) calls so startPcmStream runs once and stays running',
+      (tester) async {
+        final startGate = Completer<void>();
+        final gateway = FakeAudioBeatGateway(startGate: startGate);
+        final container = ProviderContainer(
+          overrides: [
+            clockProvider.overrideWithValue(
+              Clock.fixed(DateTime.utc(2026, 12, 17, 12)),
+            ),
+            audioBeatGatewayProvider.overrideWithValue(gateway),
+          ],
+        );
+
+        try {
+          final notifier = container.read(beatReactiveProvider.notifier);
+          final firstStart = notifier.setEnabled(true);
+          final secondStart = notifier.setEnabled(true);
+
+          expect(gateway.startCount, 1);
+
+          startGate.complete();
+          await Future.wait([firstStart, secondStart]);
+
+          expect(gateway.startCount, 1);
+          expect(gateway.stopCount, 0);
+          expect(gateway.isRunning, isTrue);
+          expect(
+            container.read(beatReactiveProvider).mode,
+            BeatMode.microphoneLive,
+          );
+        } finally {
+          container.dispose();
+          gateway.dispose();
+        }
+      },
+    );
+
+    testWidgets(
+      'PCM stream onError transitions to tapTempoFallback and stops gateway stream',
+      (tester) async {
+        final controller = StreamController<List<double>>.broadcast();
+        final gateway = FakeAudioBeatGateway()
+          ..startOutcome = Ok(controller.stream);
+        final container = ProviderContainer(
+          overrides: [
+            clockProvider.overrideWithValue(
+              Clock.fixed(DateTime.utc(2026, 12, 17, 12)),
+            ),
+            audioBeatGatewayProvider.overrideWithValue(gateway),
+          ],
+        );
+
+        try {
+          final notifier = container.read(beatReactiveProvider.notifier);
+          await notifier.setEnabled(true);
+          expect(
+            container.read(beatReactiveProvider).mode,
+            BeatMode.microphoneLive,
+          );
+          expect(gateway.isRunning, isTrue);
+
+          controller.addError(StateError('mic disconnected'));
+          await tester.pump();
+
+          final state = container.read(beatReactiveProvider);
+          expect(state.mode, BeatMode.tapTempoFallback);
+          expect(state.failure, const AudioInputUnavailable());
+          expect(state.beatLevel, 1.0);
+          expect(gateway.isRunning, isFalse);
+          expect(gateway.stopCount, 1);
+        } finally {
+          container.dispose();
+          await controller.close();
+          gateway.dispose();
+        }
+      },
+    );
+
+    testWidgets(
+      'PCM stream onDone transitions to tapTempoFallback and stops gateway stream',
+      (tester) async {
+        final controller = StreamController<List<double>>.broadcast();
+        final gateway = FakeAudioBeatGateway()
+          ..startOutcome = Ok(controller.stream);
+        final container = ProviderContainer(
+          overrides: [
+            clockProvider.overrideWithValue(
+              Clock.fixed(DateTime.utc(2026, 12, 17, 12)),
+            ),
+            audioBeatGatewayProvider.overrideWithValue(gateway),
+          ],
+        );
+
+        try {
+          final notifier = container.read(beatReactiveProvider.notifier);
+          await notifier.setEnabled(true);
+          expect(
+            container.read(beatReactiveProvider).mode,
+            BeatMode.microphoneLive,
+          );
+          expect(gateway.isRunning, isTrue);
+
+          await controller.close();
+          await tester.pump();
+
+          final state = container.read(beatReactiveProvider);
+          expect(state.mode, BeatMode.tapTempoFallback);
+          expect(state.failure, const AudioInputUnavailable());
+          expect(state.beatLevel, 1.0);
+          expect(gateway.isRunning, isFalse);
+          expect(gateway.stopCount, 1);
+        } finally {
+          container.dispose();
+          gateway.dispose();
+        }
+      },
+    );
+
+    testWidgets(
+      'async race: recordTapTempo while startPcmStream is pending cancels mic start and stays in tapTempoFallback',
+      (tester) async {
+        final startGate = Completer<void>();
+        final gateway = FakeAudioBeatGateway(startGate: startGate);
+        final container = ProviderContainer(
+          overrides: [
+            clockProvider.overrideWithValue(
+              Clock.fixed(DateTime.utc(2026, 12, 17, 12)),
+            ),
+            audioBeatGatewayProvider.overrideWithValue(gateway),
+          ],
+        );
+
+        try {
+          final notifier = container.read(beatReactiveProvider.notifier);
+          final pendingStart = notifier.setEnabled(true);
+
+          notifier.recordTapTempo();
+          expect(
+            container.read(beatReactiveProvider).mode,
+            BeatMode.tapTempoFallback,
+          );
+          expect(container.read(beatReactiveProvider).beatLevel, 1.0);
+
+          startGate.complete();
+          await pendingStart;
+
+          final state = container.read(beatReactiveProvider);
+          expect(state.mode, BeatMode.tapTempoFallback);
           expect(gateway.isRunning, isFalse);
           expect(gateway.stopCount, greaterThanOrEqualTo(1));
         } finally {

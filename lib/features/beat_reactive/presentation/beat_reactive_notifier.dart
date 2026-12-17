@@ -78,6 +78,7 @@ class BeatReactiveNotifier extends Notifier<BeatReactiveState> {
   StreamSubscription<List<double>>? _pcmSub;
   Timer? _decayTimer;
   Timer? _fallbackPulseTimer;
+  Future<void>? _pendingStart;
   int _sessionEpoch = 0;
   bool _isDisposed = false;
 
@@ -92,6 +93,7 @@ class BeatReactiveNotifier extends Notifier<BeatReactiveState> {
     ref.onDispose(() {
       _isDisposed = true;
       _sessionEpoch++;
+      _pendingStart = null;
       _cancelTimersAndSub();
       unawaited(gateway.stopPcmStream());
     });
@@ -101,8 +103,11 @@ class BeatReactiveNotifier extends Notifier<BeatReactiveState> {
 
   // ignore: avoid_positional_boolean_parameters, matches specified public API signature
   Future<void> setEnabled(bool enabled) async {
+    if (_isDisposed) return;
+
     if (!enabled) {
       _sessionEpoch++;
+      _pendingStart = null;
       _cancelTimersAndSub();
       _detector.reset();
       _tapTempo.reset();
@@ -117,7 +122,25 @@ class BeatReactiveNotifier extends Notifier<BeatReactiveState> {
       return;
     }
 
+    final inFlight = _pendingStart;
+    if (inFlight != null) {
+      await inFlight;
+      return;
+    }
+
     final startEpoch = ++_sessionEpoch;
+    final startFuture = _startMicSession(startEpoch);
+    _pendingStart = startFuture;
+    try {
+      await startFuture;
+    } finally {
+      if (identical(_pendingStart, startFuture)) {
+        _pendingStart = null;
+      }
+    }
+  }
+
+  Future<void> _startMicSession(int startEpoch) async {
     final result = await _gateway.startPcmStream();
 
     if (_isDisposed || _sessionEpoch != startEpoch) {
@@ -149,9 +172,10 @@ class BeatReactiveNotifier extends Notifier<BeatReactiveState> {
             }
           },
           onError: (Object error, StackTrace stackTrace) {
-            if (_isDisposed || _sessionEpoch != startEpoch) return;
-            _cancelTimersAndSub();
-            _enterTapTempoFallback(const AudioInputUnavailable());
+            _handleMicStreamEnded(startEpoch);
+          },
+          onDone: () {
+            _handleMicStreamEnded(startEpoch);
           },
         );
         _startDecayTimer();
@@ -160,13 +184,27 @@ class BeatReactiveNotifier extends Notifier<BeatReactiveState> {
     }
   }
 
+  void _handleMicStreamEnded(int expectedEpoch) {
+    if (_isDisposed ||
+        _sessionEpoch != expectedEpoch ||
+        state.mode != BeatMode.microphoneLive) {
+      return;
+    }
+    _sessionEpoch++;
+    _pendingStart = null;
+    _cancelTimersAndSub();
+    unawaited(_gateway.stopPcmStream());
+    _enterTapTempoFallback(const AudioInputUnavailable());
+  }
+
   void recordTapTempo() {
     if (_isDisposed) return;
 
-    if (state.mode == BeatMode.microphoneLive) {
-      _sessionEpoch++;
-      unawaited(_pcmSub?.cancel());
-      _pcmSub = null;
+    final wasMicLive = state.mode == BeatMode.microphoneLive;
+    _sessionEpoch++;
+    _pendingStart = null;
+    if (wasMicLive) {
+      _cancelTimersAndSub();
       _detector.reset();
       unawaited(_gateway.stopPcmStream());
     }
@@ -193,15 +231,21 @@ class BeatReactiveNotifier extends Notifier<BeatReactiveState> {
   }
 
   Future<void> pauseForLifecycle() async {
+    if (_isDisposed) return;
+
     _sessionEpoch++;
+    _pendingStart = null;
     if (state.mode == BeatMode.inactive || state.isPaused) {
       return;
     }
 
+    final wasMicLive = state.mode == BeatMode.microphoneLive;
     _cancelTimersAndSub();
     _detector.reset();
     state = state.copyWith(isPaused: true, beatLevel: 0);
-    await _gateway.stopPcmStream();
+    if (wasMicLive) {
+      await _gateway.stopPcmStream();
+    }
   }
 
   Future<void> resumeFromLifecycle() async {
@@ -280,11 +324,8 @@ class BeatReactiveNotifier extends Notifier<BeatReactiveState> {
     _decayTimer = null;
     _fallbackPulseTimer?.cancel();
     _fallbackPulseTimer = null;
-    final sub = _pcmSub;
+    unawaited(_pcmSub?.cancel());
     _pcmSub = null;
-    if (sub != null) {
-      unawaited(sub.cancel());
-    }
   }
 }
 
