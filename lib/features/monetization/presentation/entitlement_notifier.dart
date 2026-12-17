@@ -77,10 +77,10 @@ final class EntitlementViewState {
 class EntitlementNotifier extends Notifier<EntitlementViewState> {
   static const Duration _rewardedPassDuration = Duration(hours: 24);
 
-  late EntitlementRepository _repo;
-  late IapGateway _iap;
-  late AdGateway _ads;
-  late Clock _clock;
+  EntitlementRepository get _repo => ref.read(entitlementRepositoryProvider);
+  IapGateway get _iap => ref.read(iapGatewayProvider);
+  AdGateway get _ads => ref.read(adGatewayProvider);
+  Clock get _clock => ref.read(clockProvider);
 
   StreamSubscription<EntitlementRecord>? _entitlementSub;
   Future<void>? _pendingInit;
@@ -92,10 +92,6 @@ class EntitlementNotifier extends Notifier<EntitlementViewState> {
     _isDisposed = false;
     _pendingInit = null;
     _pendingAdPreload = null;
-    _repo = ref.read(entitlementRepositoryProvider);
-    _iap = ref.read(iapGatewayProvider);
-    _ads = ref.read(adGatewayProvider);
-    _clock = ref.read(clockProvider);
 
     unawaited(_entitlementSub?.cancel());
     _entitlementSub = _repo.watchEntitlement().listen((record) {
