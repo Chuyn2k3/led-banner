@@ -65,8 +65,13 @@ abstract final class SyncedScrollMath {
     final safeVelocity =
         velocityCellsPerSec.isFinite ? velocityCellsPerSec : 0.0;
     final motionCells = safeVelocity * elapsedSec;
-    final slotWidthCells =
-        timing.slotIndex * timing.slotAspectRatio * matrixRows;
+    final safeSlot = timing.slotIndex < 0 ? 0 : timing.slotIndex;
+    final safeAspect =
+        timing.slotAspectRatio.isFinite && timing.slotAspectRatio > 0
+            ? timing.slotAspectRatio
+            : (16 / 9);
+    final safeRows = matrixRows < 1 ? 1 : matrixRows;
+    final slotWidthCells = safeSlot * safeAspect * safeRows;
 
     return switch (direction) {
       ScrollDirection.left => (

@@ -5,14 +5,19 @@ import 'package:led_banner_studio/features/crowd_sync/domain/crowd_sync_models.d
 
 abstract final class CrowdSyncPayloadCodec {
   static String encode(CrowdSyncQrFrame frame) {
+    final safeVelocity =
+        frame.velocityDpPerSec.isFinite && frame.velocityDpPerSec > 0
+            ? frame.velocityDpPerSec
+            : 220.0;
+
     return jsonEncode(<String, Object?>{
       'v': frame.protocolVersion,
-      'r': frame.roomCode,
+      'r': frame.roomCode.trim(),
       'txt': frame.text,
       'n': frame.totalSlots,
       't0': frame.sessionStartHostMs,
       'now': frame.hostNowMs,
-      'spd': frame.velocityDpPerSec,
+      'spd': safeVelocity,
       'rows': frame.matrixRows,
       'col': frame.primaryColorArgb,
     });

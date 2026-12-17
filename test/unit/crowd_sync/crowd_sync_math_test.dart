@@ -84,6 +84,83 @@ void main() {
         const Err<CrowdSyncQrFrame, CrowdSyncFailure>(InvalidQrPayload()),
       );
     });
+
+    test(
+        'encode is total for non-finite or non-positive velocity and trims roomCode',
+        () {
+      const nanFrame = CrowdSyncQrFrame(
+        protocolVersion: CrowdSyncQrFrame.currentVersion,
+        roomCode: '  STAGE9  ',
+        text: 'GO',
+        totalSlots: 2,
+        sessionStartHostMs: 100,
+        hostNowMs: 200,
+        velocityDpPerSec: double.nan,
+        matrixRows: 20,
+        primaryColorArgb: 0xFFFFFFFF,
+      );
+      const infFrame = CrowdSyncQrFrame(
+        protocolVersion: CrowdSyncQrFrame.currentVersion,
+        roomCode: 'STAGE9',
+        text: 'GO',
+        totalSlots: 2,
+        sessionStartHostMs: 100,
+        hostNowMs: 200,
+        velocityDpPerSec: double.infinity,
+        matrixRows: 20,
+        primaryColorArgb: 0xFFFFFFFF,
+      );
+
+      final nanEncoded = CrowdSyncPayloadCodec.encode(nanFrame);
+      final infEncoded = CrowdSyncPayloadCodec.encode(infFrame);
+
+      final nanDecoded = CrowdSyncPayloadCodec.decode(nanEncoded);
+      final infDecoded = CrowdSyncPayloadCodec.decode(infEncoded);
+
+      expect(
+        nanDecoded,
+        Ok<CrowdSyncQrFrame, CrowdSyncFailure>(
+          nanFrame.copyWith(roomCode: 'STAGE9', velocityDpPerSec: 220),
+        ),
+      );
+      expect(
+        infDecoded,
+        Ok<CrowdSyncQrFrame, CrowdSyncFailure>(
+          infFrame.copyWith(velocityDpPerSec: 220),
+        ),
+      );
+    });
+
+    test(
+        'rejects non-positive/non-finite spd, rows outside 8..64, and roomCode longer than 12',
+        () {
+      const zeroSpeed =
+          '{"v":1,"r":"ABC1","txt":"HI","n":2,"t0":100,"now":200,"spd":0,"rows":20,"col":4294967295}';
+      const negSpeed =
+          '{"v":1,"r":"ABC1","txt":"HI","n":2,"t0":100,"now":200,"spd":-10.5,"rows":20,"col":4294967295}';
+      const stringSpeed =
+          '{"v":1,"r":"ABC1","txt":"HI","n":2,"t0":100,"now":200,"spd":"NaN","rows":20,"col":4294967295}';
+      const lowRows =
+          '{"v":1,"r":"ABC1","txt":"HI","n":2,"t0":100,"now":200,"spd":220.0,"rows":7,"col":4294967295}';
+      const highRows =
+          '{"v":1,"r":"ABC1","txt":"HI","n":2,"t0":100,"now":200,"spd":220.0,"rows":65,"col":4294967295}';
+      const longRoom =
+          '{"v":1,"r":"ROOMCODE12345","txt":"HI","n":2,"t0":100,"now":200,"spd":220.0,"rows":20,"col":4294967295}';
+
+      for (final raw in [
+        zeroSpeed,
+        negSpeed,
+        stringSpeed,
+        lowRows,
+        highRows,
+        longRoom,
+      ]) {
+        expect(
+          CrowdSyncPayloadCodec.decode(raw),
+          const Err<CrowdSyncQrFrame, CrowdSyncFailure>(InvalidQrPayload()),
+        );
+      }
+    });
   });
 
   group('ClockOffsetEstimator', () {
@@ -129,6 +206,33 @@ void main() {
       final result = ClockOffsetEstimator.estimateFromBleSamples(samples);
 
       expect(result, const Ok<int, CrowdSyncFailure>(500));
+    });
+
+    test('BLE 3-sample estimator averages all 3 without dropping outliers', () {
+      const samples = [
+        BleTimePingSample(
+          t1LocalSendMs: 1000,
+          t2HostRecvMs: 1310,
+          t3HostSendMs: 1310,
+          t4LocalRecvMs: 1020,
+        ), // rtt = 20, offset = 300.0
+        BleTimePingSample(
+          t1LocalSendMs: 2000,
+          t2HostRecvMs: 2420,
+          t3HostSendMs: 2420,
+          t4LocalRecvMs: 2040,
+        ), // rtt = 40, offset = 400.0
+        BleTimePingSample(
+          t1LocalSendMs: 3000,
+          t2HostRecvMs: 3650,
+          t3HostSendMs: 3650,
+          t4LocalRecvMs: 3300,
+        ), // rtt = 300, offset = 500.0
+      ];
+
+      final result = ClockOffsetEstimator.estimateFromBleSamples(samples);
+
+      expect(result, const Ok<int, CrowdSyncFailure>(400));
     });
 
     test(
@@ -353,6 +457,49 @@ void main() {
       );
       expect(staticCenter.cellX, closeTo(20.0, 0.001));
       expect(staticCenter.cellY, 0.0);
+    });
+
+    test(
+        'guards negative slotIndex, non-positive/non-finite aspect, and rows < 1',
+        () {
+      final negSlotTiming = SyncScrollTiming(
+        clockOffsetMs: 0,
+        sessionStartMonoMs: 0,
+        slotIndex: -2,
+        totalSlots: 2,
+        slotAspectRatio: double.nan,
+        readMonoMs: () => 0,
+      );
+      final negSlotOffset = SyncedScrollMath.computeLocalScrollOffset(
+        timing: negSlotTiming,
+        direction: ScrollDirection.staticCenter,
+        velocityCellsPerSec: 10,
+        repeatWidthCells: 100,
+        repeatHeightCells: 20,
+        matrixRows: 0,
+      );
+      expect(negSlotOffset.cellX, 0.0);
+      expect(negSlotOffset.cellY, 0.0);
+
+      final invalidAspectAndRowsTiming = SyncScrollTiming(
+        clockOffsetMs: 0,
+        sessionStartMonoMs: 0,
+        slotIndex: 1,
+        totalSlots: 2,
+        slotAspectRatio: -1,
+        readMonoMs: () => 0,
+      );
+      final guardedOffset = SyncedScrollMath.computeLocalScrollOffset(
+        timing: invalidAspectAndRowsTiming,
+        direction: ScrollDirection.staticCenter,
+        velocityCellsPerSec: 10,
+        repeatWidthCells: 100,
+        repeatHeightCells: 20,
+        matrixRows: 0,
+      );
+      // safeSlot=1 * safeAspect=(16/9) * safeRows=1 = 16/9
+      expect(guardedOffset.cellX, closeTo(16 / 9, 0.001));
+      expect(guardedOffset.cellY, 0.0);
     });
   });
 }
