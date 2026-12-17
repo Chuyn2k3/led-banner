@@ -106,5 +106,6 @@
       "frames": { "type": "int" }
     }
   },
-  "syncQrReady": "Synced and ready"
+  "syncQrReady": "Synced and ready",
+  "cancelAction": "Cancel"
 }

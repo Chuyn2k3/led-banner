@@ -672,7 +672,7 @@ class _QrPasteDialogState extends State<_QrPasteDialog> {
       ),
       actions: [
         IconButton(
-          tooltip: l10n.exitStageAction,
+          tooltip: l10n.cancelAction,
           onPressed: () => Navigator.of(context).pop(),
           icon: Icon(CupertinoIcons.xmark, color: theme.textSecondary),
         ),

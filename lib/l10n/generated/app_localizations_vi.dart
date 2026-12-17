@@ -217,4 +217,7 @@ class AppLocalizationsVi extends AppLocalizations {
 
   @override
   String get syncQrReady => 'Đã khớp đồng bộ';
+
+  @override
+  String get cancelAction => 'Hủy';
 }

@@ -6,10 +6,13 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:led_banner_studio/features/beat_reactive/presentation/beat_reactive_notifier.dart';
 import 'package:led_banner_studio/features/crowd_sync/domain/crowd_sync_models.dart';
 import 'package:led_banner_studio/features/crowd_sync/presentation/crowd_sync_notifier.dart';
+import 'package:led_banner_studio/features/led_engine/domain/banner_config.dart';
+import 'package:led_banner_studio/features/led_engine/domain/synced_scroll_math.dart';
 import 'package:led_banner_studio/features/led_engine/presentation/banner_session_notifier.dart';
 import 'package:led_banner_studio/features/led_engine/presentation/optical_led_view.dart';
 import 'package:led_banner_studio/features/led_engine/rendering/shader_bundle.dart';
 import 'package:led_banner_studio/features/stage_player/presentation/stage_player_notifier.dart';
+import 'package:led_banner_studio/features/stage_player/presentation/touch_lock_controller.dart';
 import 'package:led_banner_studio/l10n/generated/app_localizations.dart';
 import 'package:led_banner_studio/services/display/display_hardware_gateway.dart';
 import 'package:led_banner_studio/theme/studio_theme_extension.dart';
@@ -26,7 +29,6 @@ class _StagePlayerScreenState extends ConsumerState<StagePlayerScreen>
     with WidgetsBindingObserver {
   late final DisplayHardwareGateway _displayGateway;
   late final StagePlayerNotifier _stagePlayerNotifier;
-  late final BeatReactiveNotifier _beatNotifier;
   late final CrowdSyncNotifier _syncNotifier;
 
   @override
@@ -35,7 +37,6 @@ class _StagePlayerScreenState extends ConsumerState<StagePlayerScreen>
     WidgetsBinding.instance.addObserver(this);
     _displayGateway = ref.read(displayHardwareGatewayProvider);
     _stagePlayerNotifier = ref.read(stagePlayerProvider.notifier);
-    _beatNotifier = ref.read(beatReactiveProvider.notifier);
     _syncNotifier = ref.read(crowdSyncProvider.notifier);
     unawaited(_displayGateway.enterStageFullscreen());
   }
@@ -45,12 +46,8 @@ class _StagePlayerScreenState extends ConsumerState<StagePlayerScreen>
     if (state == AppLifecycleState.inactive ||
         state == AppLifecycleState.paused) {
       unawaited(_displayGateway.restoreNormalDisplay());
-      unawaited(_beatNotifier.pauseForLifecycle());
-      unawaited(_syncNotifier.pauseForLifecycle());
     } else if (state == AppLifecycleState.resumed) {
       unawaited(_displayGateway.enterStageFullscreen());
-      unawaited(_beatNotifier.resumeFromLifecycle());
-      unawaited(_syncNotifier.resumeFromLifecycle());
     }
   }
 
@@ -71,6 +68,8 @@ class _StagePlayerScreenState extends ConsumerState<StagePlayerScreen>
     final beatState = ref.watch(beatReactiveProvider);
     final syncState = ref.watch(crowdSyncProvider);
     final shaders = ref.watch(shaderBundleProvider);
+    final stageNotifier = ref.read(stagePlayerProvider.notifier);
+    final sessionNotifier = ref.read(bannerSessionProvider.notifier);
     final syncTiming =
         syncState.isCalibrated ? _syncNotifier.buildTimingForPlayback() : null;
     final syncBadgeLabel =
@@ -82,65 +81,101 @@ class _StagePlayerScreenState extends ConsumerState<StagePlayerScreen>
       canPop: !lockState.isLocked,
       child: Scaffold(
         backgroundColor: theme.canvasPureBlack,
-        body: GestureDetector(
-          behavior: HitTestBehavior.opaque,
-          onTap: () {
-            if (lockState.isLocked) {
-              ref.read(stagePlayerProvider.notifier).onLockedSurfaceTap();
-            } else {
-              ref
-                  .read(stagePlayerProvider.notifier)
-                  .registerUnlockedInteraction();
-            }
+        body: _StageSurface(
+          config: config,
+          lockState: lockState,
+          shaders: shaders,
+          beatLevel: config.isBeatReactive ? beatState.beatLevel : 0.0,
+          syncTiming: syncTiming,
+          syncBadgeLabel: syncBadgeLabel,
+          onLockedTap: stageNotifier.onLockedSurfaceTap,
+          onUnlockedTap: stageNotifier.registerUnlockedInteraction,
+          onBeginUnlockHold: stageNotifier.beginUnlockHold,
+          onCancelUnlockHold: stageNotifier.cancelUnlockHold,
+          onPreviousCue: () {
+            sessionNotifier.previousCue();
+            stageNotifier.registerUnlockedInteraction();
           },
-          onTapDown: lockState.isLocked
-              ? (_) => ref.read(stagePlayerProvider.notifier).beginUnlockHold()
-              : null,
-          onTapUp: lockState.isLocked
-              ? (_) => ref.read(stagePlayerProvider.notifier).cancelUnlockHold()
-              : null,
-          onTapCancel: lockState.isLocked
-              ? () => ref.read(stagePlayerProvider.notifier).cancelUnlockHold()
-              : null,
-          child: Stack(
-            fit: StackFit.expand,
-            children: [
-              OpticalLedView(
-                config: config,
-                shaderBundle: shaders,
-                beatLevel: config.isBeatReactive ? beatState.beatLevel : 0.0,
-                syncTiming: syncTiming,
-              ),
-              if (!lockState.isLocked)
-                _UnlockedStageHud(
-                  currentCue: config.activeCueIndex + 1,
-                  totalCues: config.cues.length,
-                  syncBadgeLabel: syncBadgeLabel,
-                  onPrevious: () {
-                    ref.read(bannerSessionProvider.notifier).previousCue();
-                    ref
-                        .read(stagePlayerProvider.notifier)
-                        .registerUnlockedInteraction();
-                  },
-                  onNext: () {
-                    ref.read(bannerSessionProvider.notifier).nextCue();
-                    ref
-                        .read(stagePlayerProvider.notifier)
-                        .registerUnlockedInteraction();
-                  },
-                  onLockNow: () =>
-                      ref.read(stagePlayerProvider.notifier).lockNow(),
-                  onExit: () => Navigator.of(context).maybePop(),
-                ),
-              if (lockState.isLocked &&
-                  (lockState.showHint || lockState.holdProgress > 0))
-                _LockedUnlockOverlay(
-                  label: l10n.holdToUnlockHint,
-                  progress: lockState.holdProgress,
-                ),
-            ],
-          ),
+          onNextCue: () {
+            sessionNotifier.nextCue();
+            stageNotifier.registerUnlockedInteraction();
+          },
+          onLockNow: stageNotifier.lockNow,
+          onExit: () => Navigator.of(context).maybePop(),
         ),
+      ),
+    );
+  }
+}
+
+class _StageSurface extends StatelessWidget {
+  const _StageSurface({
+    required this.config,
+    required this.lockState,
+    required this.shaders,
+    required this.beatLevel,
+    required this.syncTiming,
+    required this.syncBadgeLabel,
+    required this.onLockedTap,
+    required this.onUnlockedTap,
+    required this.onBeginUnlockHold,
+    required this.onCancelUnlockHold,
+    required this.onPreviousCue,
+    required this.onNextCue,
+    required this.onLockNow,
+    required this.onExit,
+  });
+
+  final BannerConfig config;
+  final TouchLockState lockState;
+  final ShaderBundle? shaders;
+  final double beatLevel;
+  final SyncScrollTiming? syncTiming;
+  final String? syncBadgeLabel;
+  final VoidCallback onLockedTap;
+  final VoidCallback onUnlockedTap;
+  final VoidCallback onBeginUnlockHold;
+  final VoidCallback onCancelUnlockHold;
+  final VoidCallback onPreviousCue;
+  final VoidCallback onNextCue;
+  final VoidCallback onLockNow;
+  final VoidCallback onExit;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: lockState.isLocked ? onLockedTap : onUnlockedTap,
+      onTapDown: lockState.isLocked ? (_) => onBeginUnlockHold() : null,
+      onTapUp: lockState.isLocked ? (_) => onCancelUnlockHold() : null,
+      onTapCancel: lockState.isLocked ? onCancelUnlockHold : null,
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          OpticalLedView(
+            config: config,
+            shaderBundle: shaders,
+            beatLevel: beatLevel,
+            syncTiming: syncTiming,
+          ),
+          if (!lockState.isLocked)
+            _UnlockedStageHud(
+              currentCue: config.activeCueIndex + 1,
+              totalCues: config.cues.length,
+              syncBadgeLabel: syncBadgeLabel,
+              onPrevious: onPreviousCue,
+              onNext: onNextCue,
+              onLockNow: onLockNow,
+              onExit: onExit,
+            ),
+          if (lockState.isLocked &&
+              (lockState.showHint || lockState.holdProgress > 0))
+            _LockedUnlockOverlay(
+              label: l10n.holdToUnlockHint,
+              progress: lockState.holdProgress,
+            ),
+        ],
       ),
     );
   }
@@ -324,20 +359,22 @@ class _HudButton extends StatelessWidget {
               padding: const EdgeInsetsDirectional.symmetric(
                 horizontal: StudioTokens.spaceMd,
               ),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Icon(icon, size: 16, color: theme.textPrimary),
-                  const SizedBox(width: StudioTokens.spaceXs),
-                  Text(
-                    label,
-                    style: TextStyle(
-                      color: theme.textPrimary,
-                      fontSize: 13,
-                      fontWeight: FontWeight.w600,
+              child: ExcludeSemantics(
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(icon, size: 16, color: theme.textPrimary),
+                    const SizedBox(width: StudioTokens.spaceXs),
+                    Text(
+                      label,
+                      style: TextStyle(
+                        color: theme.textPrimary,
+                        fontSize: 13,
+                        fontWeight: FontWeight.w600,
+                      ),
                     ),
-                  ),
-                ],
+                  ],
+                ),
               ),
             ),
           ),

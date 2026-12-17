@@ -388,5 +388,76 @@ void main() {
         container.dispose();
       },
     );
+
+    testWidgets(
+      'app lifecycle pause and resume while StagePlayerScreen is pushed forwards once without racing BLE advertising',
+      (tester) async {
+        final fakeDisplay = FakeDisplayHardwareGateway();
+        final fakeInput = FakeHardwareInputGateway();
+        final fakeAudio = FakeAudioBeatGateway();
+        final fakeP2p = FakeP2pSyncGateway();
+        addTearDown(fakeInput.dispose);
+        addTearDown(fakeAudio.dispose);
+        addTearDown(fakeP2p.dispose);
+
+        final container = ProviderContainer(
+          overrides: [
+            displayHardwareGatewayProvider.overrideWithValue(fakeDisplay),
+            hardwareInputGatewayProvider.overrideWithValue(fakeInput),
+            audioBeatGatewayProvider.overrideWithValue(fakeAudio),
+            p2pSyncGatewayProvider.overrideWithValue(fakeP2p),
+          ],
+        );
+
+        await tester.pumpWidget(
+          UncontrolledProviderScope(
+            container: container,
+            child: const LedStudioApp(),
+          ),
+        );
+        await tester.pump();
+
+        await tester.ensureVisible(find.text('Sync'));
+        await tester.tap(find.text('Sync'));
+        await tester.pump();
+
+        await tester.ensureVisible(find.text('Start Sync'));
+        await tester.tap(find.text('Start Sync'));
+        await tester.pump();
+
+        expect(fakeP2p.startAdvertisingCount, 1);
+        expect(fakeP2p.isAdvertising, isTrue);
+        expect(container.read(crowdSyncProvider).isAdvertising, isTrue);
+
+        await tester.ensureVisible(find.text('Start Synced Display'));
+        await tester.tap(find.text('Start Synced Display'));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 250));
+
+        expect(find.byType(StagePlayerScreen), findsOneWidget);
+        expect(fakeDisplay.enterCallCount, 1);
+
+        tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+        await tester.pump();
+
+        expect(fakeP2p.stopAdvertisingCount, 1);
+        expect(fakeP2p.isAdvertising, isFalse);
+        expect(container.read(crowdSyncProvider).isAdvertising, isFalse);
+        expect(fakeDisplay.restoreCallCount, 1);
+
+        tester.binding
+            .handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+        await tester.pump();
+
+        expect(fakeP2p.startAdvertisingCount, 2);
+        expect(fakeP2p.stopAdvertisingCount, 1);
+        expect(fakeP2p.isAdvertising, isTrue);
+        expect(container.read(crowdSyncProvider).isAdvertising, isTrue);
+        expect(fakeDisplay.enterCallCount, 2);
+
+        await tester.pumpWidget(const SizedBox.shrink());
+        container.dispose();
+      },
+    );
   });
 }

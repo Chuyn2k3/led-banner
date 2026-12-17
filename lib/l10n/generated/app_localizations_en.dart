@@ -217,4 +217,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get syncQrReady => 'Synced and ready';
+
+  @override
+  String get cancelAction => 'Cancel';
 }

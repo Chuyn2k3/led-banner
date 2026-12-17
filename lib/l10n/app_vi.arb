@@ -64,5 +64,6 @@
   "syncStartDisplayAction": "Trình chiếu đồng bộ",
   "syncLeaveAction": "Ngắt ghép",
   "syncQrCalibrating": "Đang khớp QR {frames}/3",
-  "syncQrReady": "Đã khớp đồng bộ"
+  "syncQrReady": "Đã khớp đồng bộ",
+  "cancelAction": "Hủy"
 }

@@ -584,50 +584,10 @@ class _CueRowTile extends StatelessWidget {
           child: Row(
             children: [
               Expanded(
-                child: Semantics(
-                  button: true,
-                  selected: isSelected,
-                  label: displayText,
-                  child: InkWell(
-                    borderRadius: StudioTokens.radiusSm,
-                    onTap: onSelect,
-                    child: ConstrainedBox(
-                      constraints: const BoxConstraints(
-                        minHeight: StudioTokens.minTapTarget,
-                      ),
-                      child: Padding(
-                        padding: const EdgeInsetsDirectional.symmetric(
-                          horizontal: StudioTokens.spaceMd,
-                        ),
-                        child: ExcludeSemantics(
-                          child: Row(
-                            children: [
-                              if (isSelected) ...[
-                                Icon(
-                                  CupertinoIcons.play_fill,
-                                  size: 11,
-                                  color: theme.textPrimary,
-                                ),
-                                const SizedBox(width: StudioTokens.spaceXs),
-                              ],
-                              Expanded(
-                                child: Text(
-                                  displayText,
-                                  style: TextStyle(
-                                    color: theme.textPrimary,
-                                    fontSize: 13,
-                                    fontFeatures: const [
-                                      FontFeature.tabularFigures(),
-                                    ],
-                                  ),
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
+                child: _CueRowButton(
+                  displayText: displayText,
+                  isSelected: isSelected,
+                  onSelect: onSelect,
                 ),
               ),
               if (canRemove)
@@ -641,6 +601,66 @@ class _CueRowTile extends StatelessWidget {
                   onPressed: onRemove,
                 ),
             ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _CueRowButton extends StatelessWidget {
+  const _CueRowButton({
+    required this.displayText,
+    required this.isSelected,
+    required this.onSelect,
+  });
+
+  final String displayText;
+  final bool isSelected;
+  final VoidCallback onSelect;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = StudioThemeExtension.of(context);
+    return Semantics(
+      button: true,
+      selected: isSelected,
+      label: displayText,
+      child: InkWell(
+        borderRadius: StudioTokens.radiusSm,
+        onTap: onSelect,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(
+            minHeight: StudioTokens.minTapTarget,
+          ),
+          child: Padding(
+            padding: const EdgeInsetsDirectional.symmetric(
+              horizontal: StudioTokens.spaceMd,
+            ),
+            child: ExcludeSemantics(
+              child: Row(
+                children: [
+                  if (isSelected) ...[
+                    Icon(
+                      CupertinoIcons.play_fill,
+                      size: 11,
+                      color: theme.textPrimary,
+                    ),
+                    const SizedBox(width: StudioTokens.spaceXs),
+                  ],
+                  Expanded(
+                    child: Text(
+                      displayText,
+                      style: TextStyle(
+                        color: theme.textPrimary,
+                        fontSize: 13,
+                        fontFeatures: const [FontFeature.tabularFigures()],
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
           ),
         ),
       ),

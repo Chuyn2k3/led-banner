@@ -25,8 +25,7 @@ class StudioScreen extends ConsumerStatefulWidget {
   ConsumerState<StudioScreen> createState() => _StudioScreenState();
 }
 
-class _StudioScreenState extends ConsumerState<StudioScreen>
-    with WidgetsBindingObserver {
+class _StudioScreenState extends ConsumerState<StudioScreen> {
   late final TextEditingController _textController;
   late final BeatReactiveNotifier _beatNotifier;
   late final CrowdSyncNotifier _syncNotifier;
@@ -34,7 +33,6 @@ class _StudioScreenState extends ConsumerState<StudioScreen>
   @override
   void initState() {
     super.initState();
-    WidgetsBinding.instance.addObserver(this);
     _beatNotifier = ref.read(beatReactiveProvider.notifier);
     _syncNotifier = ref.read(crowdSyncProvider.notifier);
     _textController = TextEditingController(
@@ -43,20 +41,7 @@ class _StudioScreenState extends ConsumerState<StudioScreen>
   }
 
   @override
-  void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.inactive ||
-        state == AppLifecycleState.paused) {
-      unawaited(_beatNotifier.pauseForLifecycle());
-      unawaited(_syncNotifier.pauseForLifecycle());
-    } else if (state == AppLifecycleState.resumed) {
-      unawaited(_beatNotifier.resumeFromLifecycle());
-      unawaited(_syncNotifier.resumeFromLifecycle());
-    }
-  }
-
-  @override
   void dispose() {
-    WidgetsBinding.instance.removeObserver(this);
     _textController.dispose();
     super.dispose();
   }
@@ -92,66 +77,114 @@ class _StudioScreenState extends ConsumerState<StudioScreen>
 
     return Scaffold(
       backgroundColor: theme.surfacePrimary,
-      body: SafeArea(
-        child: SingleChildScrollView(
-          padding: const EdgeInsetsDirectional.all(StudioTokens.spaceMd),
-          child: Center(
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 680),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  _StudioHeader(
-                    currentCue: config.activeCueIndex + 1,
-                    totalCues: config.cues.length,
-                  ),
-                  const SizedBox(height: StudioTokens.spaceMd),
-                  _StudioPreviewCard(
-                    config: config,
-                    shaders: shaders,
-                    beatLevel:
-                        config.isBeatReactive ? beatState.beatLevel : 0.0,
-                    syncTiming: syncTiming,
-                  ),
-                  const SizedBox(height: StudioTokens.spaceMd),
-                  _MessageComposerBar(
-                    controller: _textController,
-                    onTextChanged: notifier.updateActiveCueText,
-                    onClear: () {
-                      _syncTextController('');
-                      notifier.updateActiveCueText('');
-                    },
-                    onDisplayPressed: _openStage,
-                  ),
-                  const SizedBox(height: StudioTokens.spaceMd),
-                  StudioQuickStrip(
-                    distancePreset: config.distancePreset,
-                    isBeatActive: config.isBeatReactive,
-                    isMirrorActive: config.isMirrored,
-                    onCycleDistance: notifier.cycleDistancePreset,
-                    onToggleBeat: () {
-                      notifier.toggleBeatReactive();
-                      unawaited(
-                        _beatNotifier.setEnabled(!config.isBeatReactive),
-                      );
-                    },
-                    onToggleMirror: notifier.toggleMirror,
-                  ),
-                  if (config.isBeatReactive &&
-                      beatState.mode == BeatMode.tapTempoFallback) ...[
-                    const SizedBox(height: StudioTokens.spaceSm),
-                    BeatFallbackBar(
-                      bpm: beatState.bpm,
-                      onTapTempo: _beatNotifier.recordTapTempo,
-                    ),
-                  ],
-                  const SizedBox(height: StudioTokens.spaceMd),
-                  StudioControlCard(
-                    onCueSelected: _syncTextController,
-                    onStartSyncedDisplay: _openStage,
+      body: _StudioScrollBody(
+        config: config,
+        beatState: beatState,
+        shaders: shaders,
+        syncTiming: syncTiming,
+        textController: _textController,
+        onTextChanged: notifier.updateActiveCueText,
+        onClearText: () {
+          _syncTextController('');
+          notifier.updateActiveCueText('');
+        },
+        onCycleDistance: notifier.cycleDistancePreset,
+        onToggleBeat: () {
+          notifier.toggleBeatReactive();
+          unawaited(_beatNotifier.setEnabled(!config.isBeatReactive));
+        },
+        onToggleMirror: notifier.toggleMirror,
+        onTapTempo: _beatNotifier.recordTapTempo,
+        onCueSelected: _syncTextController,
+        onDisplayPressed: _openStage,
+      ),
+    );
+  }
+}
+
+class _StudioScrollBody extends StatelessWidget {
+  const _StudioScrollBody({
+    required this.config,
+    required this.beatState,
+    required this.shaders,
+    required this.syncTiming,
+    required this.textController,
+    required this.onTextChanged,
+    required this.onClearText,
+    required this.onCycleDistance,
+    required this.onToggleBeat,
+    required this.onToggleMirror,
+    required this.onTapTempo,
+    required this.onCueSelected,
+    required this.onDisplayPressed,
+  });
+
+  final BannerConfig config;
+  final BeatReactiveState beatState;
+  final ShaderBundle? shaders;
+  final SyncScrollTiming? syncTiming;
+  final TextEditingController textController;
+  final ValueChanged<String> onTextChanged;
+  final VoidCallback onClearText;
+  final VoidCallback onCycleDistance;
+  final VoidCallback onToggleBeat;
+  final VoidCallback onToggleMirror;
+  final VoidCallback onTapTempo;
+  final ValueChanged<String> onCueSelected;
+  final VoidCallback onDisplayPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    return SafeArea(
+      child: SingleChildScrollView(
+        padding: const EdgeInsetsDirectional.all(StudioTokens.spaceMd),
+        child: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 680),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                _StudioHeader(
+                  currentCue: config.activeCueIndex + 1,
+                  totalCues: config.cues.length,
+                ),
+                const SizedBox(height: StudioTokens.spaceMd),
+                _StudioPreviewCard(
+                  config: config,
+                  shaders: shaders,
+                  beatLevel: config.isBeatReactive ? beatState.beatLevel : 0.0,
+                  syncTiming: syncTiming,
+                ),
+                const SizedBox(height: StudioTokens.spaceMd),
+                _MessageComposerBar(
+                  controller: textController,
+                  onTextChanged: onTextChanged,
+                  onClear: onClearText,
+                  onDisplayPressed: onDisplayPressed,
+                ),
+                const SizedBox(height: StudioTokens.spaceMd),
+                StudioQuickStrip(
+                  distancePreset: config.distancePreset,
+                  isBeatActive: config.isBeatReactive,
+                  isMirrorActive: config.isMirrored,
+                  onCycleDistance: onCycleDistance,
+                  onToggleBeat: onToggleBeat,
+                  onToggleMirror: onToggleMirror,
+                ),
+                if (config.isBeatReactive &&
+                    beatState.mode == BeatMode.tapTempoFallback) ...[
+                  const SizedBox(height: StudioTokens.spaceSm),
+                  BeatFallbackBar(
+                    bpm: beatState.bpm,
+                    onTapTempo: onTapTempo,
                   ),
                 ],
-              ),
+                const SizedBox(height: StudioTokens.spaceMd),
+                StudioControlCard(
+                  onCueSelected: onCueSelected,
+                  onStartSyncedDisplay: onDisplayPressed,
+                ),
+              ],
             ),
           ),
         ),
