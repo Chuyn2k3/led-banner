@@ -7,6 +7,8 @@ import 'package:led_banner_studio/features/crowd_sync/domain/crowd_sync_models.d
 import 'package:led_banner_studio/features/crowd_sync/presentation/crowd_sync_notifier.dart';
 import 'package:led_banner_studio/features/crowd_sync/presentation/widgets/qr_matrix_painter.dart';
 import 'package:led_banner_studio/features/led_engine/presentation/banner_session_notifier.dart';
+import 'package:led_banner_studio/features/monetization/presentation/entitlement_notifier.dart';
+import 'package:led_banner_studio/features/monetization/presentation/pro_unlock_sheet.dart';
 import 'package:led_banner_studio/l10n/generated/app_localizations.dart';
 import 'package:led_banner_studio/theme/studio_theme_extension.dart';
 import 'package:led_banner_studio/theme/studio_tokens.dart';
@@ -63,6 +65,7 @@ class _CrowdSyncPanelState extends ConsumerState<CrowdSyncPanel> {
     final syncState = ref.watch(crowdSyncProvider);
     final syncNotifier = ref.read(crowdSyncProvider.notifier);
     final bannerConfig = ref.watch(bannerSessionProvider);
+    final isPro = ref.watch(isProEntitledProvider);
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -84,19 +87,33 @@ class _CrowdSyncPanelState extends ConsumerState<CrowdSyncPanel> {
           _CrowdSyncMode.host => _HostSyncView(
               syncState: syncState,
               onSelectSlots: syncNotifier.setTotalSlots,
-              onStartHosting: () => unawaited(
-                syncNotifier.startHosting(config: bannerConfig),
-              ),
+              onStartHosting: () {
+                if (!isPro) {
+                  unawaited(showProUnlockSheet(context));
+                  return;
+                }
+                unawaited(syncNotifier.startHosting(config: bannerConfig));
+              },
               onStartSyncedDisplay: widget.onStartSyncedDisplay,
               onLeave: () => unawaited(syncNotifier.stopSession()),
             ),
           _CrowdSyncMode.join => _JoinSyncView(
               syncState: syncState,
               roomCodeController: _roomCodeController,
-              onJoinBle: () => unawaited(
-                syncNotifier.joinViaBle(_roomCodeController.text),
-              ),
-              onScanQr: widget.onScanQrPressed ?? _openQrPasteDialog,
+              onJoinBle: () {
+                if (!isPro) {
+                  unawaited(showProUnlockSheet(context));
+                  return;
+                }
+                unawaited(syncNotifier.joinViaBle(_roomCodeController.text));
+              },
+              onScanQr: () {
+                if (!isPro) {
+                  unawaited(showProUnlockSheet(context));
+                  return;
+                }
+                (widget.onScanQrPressed ?? _openQrPasteDialog)();
+              },
               onSelectSlot: syncNotifier.setSlotIndex,
               onStartSyncedDisplay: widget.onStartSyncedDisplay,
               onLeave: () => unawaited(syncNotifier.stopSession()),

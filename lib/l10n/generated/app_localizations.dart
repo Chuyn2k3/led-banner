@@ -643,6 +643,60 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Bar & Cafe Order'**
   String get templateCafeTitle;
+
+  /// No description provided for @persistActionFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Unable to update saved banners'**
+  String get persistActionFailed;
+
+  /// No description provided for @exportStorageInsufficientError.
+  ///
+  /// In en, this message translates to:
+  /// **'Not enough storage space to export video'**
+  String get exportStorageInsufficientError;
+
+  /// No description provided for @exportEncoderUnavailableError.
+  ///
+  /// In en, this message translates to:
+  /// **'Video encoder unavailable on this device'**
+  String get exportEncoderUnavailableError;
+
+  /// No description provided for @exportCancelledNotice.
+  ///
+  /// In en, this message translates to:
+  /// **'Video export cancelled'**
+  String get exportCancelledNotice;
+
+  /// No description provided for @iapCancelledError.
+  ///
+  /// In en, this message translates to:
+  /// **'Purchase cancelled'**
+  String get iapCancelledError;
+
+  /// No description provided for @iapUnavailableError.
+  ///
+  /// In en, this message translates to:
+  /// **'In-app purchases unavailable right now'**
+  String get iapUnavailableError;
+
+  /// No description provided for @iapPurchaseFailedError.
+  ///
+  /// In en, this message translates to:
+  /// **'Purchase could not be completed'**
+  String get iapPurchaseFailedError;
+
+  /// No description provided for @restoreNotFoundNotice.
+  ///
+  /// In en, this message translates to:
+  /// **'No previous Pro purchase found'**
+  String get restoreNotFoundNotice;
+
+  /// No description provided for @closeAction.
+  ///
+  /// In en, this message translates to:
+  /// **'Close'**
+  String get closeAction;
 }
 
 class _AppLocalizationsDelegate

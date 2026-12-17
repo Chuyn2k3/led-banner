@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -5,6 +7,8 @@ import 'package:led_banner_studio/features/crowd_sync/presentation/widgets/crowd
 import 'package:led_banner_studio/features/led_engine/domain/banner_config.dart';
 import 'package:led_banner_studio/features/led_engine/domain/smart_distance_calculator.dart';
 import 'package:led_banner_studio/features/led_engine/presentation/banner_session_notifier.dart';
+import 'package:led_banner_studio/features/monetization/presentation/entitlement_notifier.dart';
+import 'package:led_banner_studio/features/monetization/presentation/pro_unlock_sheet.dart';
 import 'package:led_banner_studio/l10n/generated/app_localizations.dart';
 import 'package:led_banner_studio/theme/studio_theme_extension.dart';
 import 'package:led_banner_studio/theme/studio_tokens.dart';
@@ -107,6 +111,7 @@ class _SurfacePanel extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final notifier = ref.read(bannerSessionProvider.notifier);
+    final isPro = ref.watch(isProEntitledProvider);
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -114,8 +119,10 @@ class _SurfacePanel extends ConsumerWidget {
         _SurfaceTypeSelector(
           surfaceType: config.surfaceType,
           dotMaskShape: config.dotMaskShape,
+          isProEntitled: isPro,
           onSelectSurface: notifier.setSurfaceType,
           onSelectDotShape: notifier.setDotMaskShape,
+          onOpenProSheet: () => unawaited(showProUnlockSheet(context)),
         ),
         const SizedBox(height: StudioTokens.spaceMd),
         _DirectionSelector(
@@ -142,14 +149,18 @@ class _SurfaceTypeSelector extends StatelessWidget {
   const _SurfaceTypeSelector({
     required this.surfaceType,
     required this.dotMaskShape,
+    required this.isProEntitled,
     required this.onSelectSurface,
     required this.onSelectDotShape,
+    required this.onOpenProSheet,
   });
 
   final LedSurfaceType surfaceType;
   final DotMaskShape dotMaskShape;
+  final bool isProEntitled;
   final ValueChanged<LedSurfaceType> onSelectSurface;
   final ValueChanged<DotMaskShape> onSelectDotShape;
+  final VoidCallback onOpenProSheet;
 
   @override
   Widget build(BuildContext context) {
@@ -168,12 +179,19 @@ class _SurfaceTypeSelector extends StatelessWidget {
           spacing: StudioTokens.spaceSm,
           runSpacing: StudioTokens.spaceSm,
           children: [
-            for (final (type, title, isPro) in surfaces)
+            for (final (type, title, requiresPro) in surfaces)
               _ChoiceTile(
                 label: title,
-                trailingBadge: isPro ? l10n.proBadge : null,
+                trailingBadge:
+                    (requiresPro && !isProEntitled) ? l10n.proBadge : null,
                 isSelected: surfaceType == type,
-                onTap: () => onSelectSurface(type),
+                onTap: () {
+                  if (requiresPro && !isProEntitled) {
+                    onOpenProSheet();
+                    return;
+                  }
+                  onSelectSurface(type);
+                },
               ),
           ],
         ),
@@ -186,17 +204,23 @@ class _SurfaceTypeSelector extends StatelessWidget {
               _ChoiceTile(
                 label: l10n.shapeDiamond,
                 isSelected: dotMaskShape == DotMaskShape.diamond,
-                onTap: () => onSelectDotShape(DotMaskShape.diamond),
+                onTap: () => isProEntitled
+                    ? onSelectDotShape(DotMaskShape.diamond)
+                    : onOpenProSheet(),
               ),
               _ChoiceTile(
                 label: l10n.shapeStar,
                 isSelected: dotMaskShape == DotMaskShape.star,
-                onTap: () => onSelectDotShape(DotMaskShape.star),
+                onTap: () => isProEntitled
+                    ? onSelectDotShape(DotMaskShape.star)
+                    : onOpenProSheet(),
               ),
               _ChoiceTile(
                 label: l10n.shapeHeart,
                 isSelected: dotMaskShape == DotMaskShape.heart,
-                onTap: () => onSelectDotShape(DotMaskShape.heart),
+                onTap: () => isProEntitled
+                    ? onSelectDotShape(DotMaskShape.heart)
+                    : onOpenProSheet(),
               ),
             ],
           ),
@@ -510,6 +534,7 @@ class _CueListPanel extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final l10n = AppLocalizations.of(context);
     final notifier = ref.read(bannerSessionProvider.notifier);
+    final isPro = ref.watch(isProEntitledProvider);
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -531,7 +556,17 @@ class _CueListPanel extends ConsumerWidget {
           ),
         const SizedBox(height: StudioTokens.spaceXs),
         OutlinedButton.icon(
+          style: OutlinedButton.styleFrom(
+            minimumSize: const Size(
+              StudioTokens.minTapTarget,
+              StudioTokens.minTapTarget,
+            ),
+          ),
           onPressed: () {
+            if (config.cues.length >= 3 && !isPro) {
+              unawaited(showProUnlockSheet(context));
+              return;
+            }
             notifier.addCue();
             final updated = ref.read(bannerSessionProvider);
             onCueSelected(updated.activeText);

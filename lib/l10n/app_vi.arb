@@ -90,5 +90,14 @@
   "templateAirportTitle": "Đón khách Sân bay",
   "templateConcertTitle": "Cổ vũ Concert",
   "templateCarTitle": "Kính ô tô HUD",
-  "templateCafeTitle": "Gọi đồ Quầy bar"
+  "templateCafeTitle": "Gọi đồ Quầy bar",
+  "persistActionFailed": "Không thể cập nhật danh sách bảng lưu",
+  "exportStorageInsufficientError": "Không đủ dung lượng bộ nhớ để xuất video",
+  "exportEncoderUnavailableError": "Thiết bị không hỗ trợ bộ mã hóa video",
+  "exportCancelledNotice": "Đã hủy xuất video",
+  "iapCancelledError": "Đã hủy giao dịch",
+  "iapUnavailableError": "Mua hàng trong ứng dụng hiện không khả dụng",
+  "iapPurchaseFailedError": "Không thể hoàn tất giao dịch",
+  "restoreNotFoundNotice": "Không tìm thấy giao dịch Pro trước đó",
+  "closeAction": "Đóng"
 }

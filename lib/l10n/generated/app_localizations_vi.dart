@@ -297,4 +297,34 @@ class AppLocalizationsVi extends AppLocalizations {
 
   @override
   String get templateCafeTitle => 'Gọi đồ Quầy bar';
+
+  @override
+  String get persistActionFailed => 'Không thể cập nhật danh sách bảng lưu';
+
+  @override
+  String get exportStorageInsufficientError =>
+      'Không đủ dung lượng bộ nhớ để xuất video';
+
+  @override
+  String get exportEncoderUnavailableError =>
+      'Thiết bị không hỗ trợ bộ mã hóa video';
+
+  @override
+  String get exportCancelledNotice => 'Đã hủy xuất video';
+
+  @override
+  String get iapCancelledError => 'Đã hủy giao dịch';
+
+  @override
+  String get iapUnavailableError =>
+      'Mua hàng trong ứng dụng hiện không khả dụng';
+
+  @override
+  String get iapPurchaseFailedError => 'Không thể hoàn tất giao dịch';
+
+  @override
+  String get restoreNotFoundNotice => 'Không tìm thấy giao dịch Pro trước đó';
+
+  @override
+  String get closeAction => 'Đóng';
 }

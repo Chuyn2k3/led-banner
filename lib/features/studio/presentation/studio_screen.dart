@@ -7,11 +7,15 @@ import 'package:go_router/go_router.dart';
 import 'package:led_banner_studio/features/beat_reactive/presentation/beat_reactive_notifier.dart';
 import 'package:led_banner_studio/features/beat_reactive/presentation/widgets/beat_fallback_bar.dart';
 import 'package:led_banner_studio/features/crowd_sync/presentation/crowd_sync_notifier.dart';
+import 'package:led_banner_studio/features/export/presentation/export_sheet.dart';
 import 'package:led_banner_studio/features/led_engine/domain/banner_config.dart';
 import 'package:led_banner_studio/features/led_engine/domain/synced_scroll_math.dart';
 import 'package:led_banner_studio/features/led_engine/presentation/banner_session_notifier.dart';
 import 'package:led_banner_studio/features/led_engine/presentation/optical_led_view.dart';
 import 'package:led_banner_studio/features/led_engine/rendering/shader_bundle.dart';
+import 'package:led_banner_studio/features/monetization/presentation/entitlement_notifier.dart';
+import 'package:led_banner_studio/features/monetization/presentation/pro_unlock_sheet.dart';
+import 'package:led_banner_studio/features/presets/presentation/presets_sheet.dart';
 import 'package:led_banner_studio/features/studio/presentation/widgets/studio_control_card.dart';
 import 'package:led_banner_studio/features/studio/presentation/widgets/studio_quick_strip.dart';
 import 'package:led_banner_studio/l10n/generated/app_localizations.dart';
@@ -66,14 +70,25 @@ class _StudioScreenState extends ConsumerState<StudioScreen> {
     final beatState = ref.watch(beatReactiveProvider);
     final syncState = ref.watch(crowdSyncProvider);
     final shaders = ref.watch(shaderBundleProvider);
+    final entitlement = ref.watch(entitlementProvider);
+    final isPro = ref.watch(isProEntitledProvider);
     final notifier = ref.read(bannerSessionProvider.notifier);
     final syncTiming =
         syncState.isCalibrated ? _syncNotifier.buildTimingForPlayback() : null;
 
-    ref.listen<String>(
-      bannerSessionProvider.select((c) => c.activeText),
-      (_, next) => _syncTextController(next),
-    );
+    ref
+      ..listen<String>(
+        bannerSessionProvider.select((c) => c.activeText),
+        (_, next) => _syncTextController(next),
+      )
+      ..listen<bool>(
+        bannerSessionProvider.select((c) => c.isBeatReactive),
+        (prev, next) {
+          if (prev != next && !next) {
+            unawaited(_beatNotifier.setEnabled(false));
+          }
+        },
+      );
 
     return Scaffold(
       backgroundColor: theme.surfacePrimary,
@@ -82,6 +97,8 @@ class _StudioScreenState extends ConsumerState<StudioScreen> {
         beatState: beatState,
         shaders: shaders,
         syncTiming: syncTiming,
+        isPro: isPro,
+        isLifetimePro: entitlement.isLifetimePro,
         textController: _textController,
         onTextChanged: notifier.updateActiveCueText,
         onClearText: () {
@@ -90,6 +107,10 @@ class _StudioScreenState extends ConsumerState<StudioScreen> {
         },
         onCycleDistance: notifier.cycleDistancePreset,
         onToggleBeat: () {
+          if (!config.isBeatReactive && !isPro) {
+            unawaited(showProUnlockSheet(context));
+            return;
+          }
           notifier.toggleBeatReactive();
           unawaited(_beatNotifier.setEnabled(!config.isBeatReactive));
         },
@@ -97,6 +118,9 @@ class _StudioScreenState extends ConsumerState<StudioScreen> {
         onTapTempo: _beatNotifier.recordTapTempo,
         onCueSelected: _syncTextController,
         onDisplayPressed: _openStage,
+        onOpenPresets: () => unawaited(showPresetsSheet(context)),
+        onOpenExport: () => unawaited(showExportSheet(context)),
+        onOpenPro: () => unawaited(showProUnlockSheet(context)),
       ),
     );
   }
@@ -108,6 +132,8 @@ class _StudioScrollBody extends StatelessWidget {
     required this.beatState,
     required this.shaders,
     required this.syncTiming,
+    required this.isPro,
+    required this.isLifetimePro,
     required this.textController,
     required this.onTextChanged,
     required this.onClearText,
@@ -117,12 +143,17 @@ class _StudioScrollBody extends StatelessWidget {
     required this.onTapTempo,
     required this.onCueSelected,
     required this.onDisplayPressed,
+    required this.onOpenPresets,
+    required this.onOpenExport,
+    required this.onOpenPro,
   });
 
   final BannerConfig config;
   final BeatReactiveState beatState;
   final ShaderBundle? shaders;
   final SyncScrollTiming? syncTiming;
+  final bool isPro;
+  final bool isLifetimePro;
   final TextEditingController textController;
   final ValueChanged<String> onTextChanged;
   final VoidCallback onClearText;
@@ -132,6 +163,9 @@ class _StudioScrollBody extends StatelessWidget {
   final VoidCallback onTapTempo;
   final ValueChanged<String> onCueSelected;
   final VoidCallback onDisplayPressed;
+  final VoidCallback onOpenPresets;
+  final VoidCallback onOpenExport;
+  final VoidCallback onOpenPro;
 
   @override
   Widget build(BuildContext context) {
@@ -147,6 +181,11 @@ class _StudioScrollBody extends StatelessWidget {
                 _StudioHeader(
                   currentCue: config.activeCueIndex + 1,
                   totalCues: config.cues.length,
+                  isPro: isPro,
+                  isLifetimePro: isLifetimePro,
+                  onOpenPresets: onOpenPresets,
+                  onOpenExport: onOpenExport,
+                  onOpenPro: onOpenPro,
                 ),
                 const SizedBox(height: StudioTokens.spaceMd),
                 _StudioPreviewCard(
@@ -197,15 +236,28 @@ class _StudioHeader extends StatelessWidget {
   const _StudioHeader({
     required this.currentCue,
     required this.totalCues,
+    required this.isPro,
+    required this.isLifetimePro,
+    required this.onOpenPresets,
+    required this.onOpenExport,
+    required this.onOpenPro,
   });
 
   final int currentCue;
   final int totalCues;
+  final bool isPro;
+  final bool isLifetimePro;
+  final VoidCallback onOpenPresets;
+  final VoidCallback onOpenExport;
+  final VoidCallback onOpenPro;
 
   @override
   Widget build(BuildContext context) {
     final theme = StudioThemeExtension.of(context);
     final l10n = AppLocalizations.of(context);
+    final proLabel = isLifetimePro
+        ? l10n.proActiveBadge
+        : (isPro ? l10n.pro24hActiveBadge : l10n.proBadge);
 
     return SizedBox(
       width: double.infinity,
@@ -235,16 +287,54 @@ class _StudioHeader extends StatelessWidget {
                   textColor: theme.textSecondary,
                   borderColor: theme.borderHairline,
                 ),
+              _HeaderIconButton(
+                icon: CupertinoIcons.square_grid_2x2,
+                tooltip: l10n.presetsAction,
+                onPressed: onOpenPresets,
+              ),
+              _HeaderIconButton(
+                icon: CupertinoIcons.share,
+                tooltip: l10n.exportAction,
+                onPressed: onOpenExport,
+              ),
               _HeaderPill(
-                label: l10n.proBadge,
+                label: proLabel,
                 textColor: theme.textPrimary,
-                borderColor: theme.borderActive,
+                borderColor: isPro ? theme.accentSignal : theme.borderActive,
                 fontWeight: FontWeight.w700,
+                onTap: onOpenPro,
               ),
             ],
           ),
         ],
       ),
+    );
+  }
+}
+
+class _HeaderIconButton extends StatelessWidget {
+  const _HeaderIconButton({
+    required this.icon,
+    required this.tooltip,
+    required this.onPressed,
+  });
+
+  final IconData icon;
+  final String tooltip;
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = StudioThemeExtension.of(context);
+    return IconButton(
+      tooltip: tooltip,
+      padding: EdgeInsetsDirectional.zero,
+      constraints: const BoxConstraints(
+        minWidth: StudioTokens.minTapTarget,
+        minHeight: StudioTokens.minTapTarget,
+      ),
+      icon: Icon(icon, size: 20, color: theme.textPrimary),
+      onPressed: onPressed,
     );
   }
 }
@@ -255,35 +345,69 @@ class _HeaderPill extends StatelessWidget {
     required this.textColor,
     required this.borderColor,
     this.fontWeight = FontWeight.w500,
+    this.onTap,
   });
 
   final String label;
   final Color textColor;
   final Color borderColor;
   final FontWeight fontWeight;
+  final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) {
     final theme = StudioThemeExtension.of(context);
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        color: theme.surfaceElevated,
-        borderRadius: StudioTokens.radiusPill,
-        border: Border.all(color: borderColor),
+    final pillBody = ConstrainedBox(
+      constraints: BoxConstraints(
+        minWidth: onTap != null ? StudioTokens.minTapTarget : 0,
+        minHeight: onTap != null ? StudioTokens.minTapTarget : 0,
       ),
-      child: Padding(
-        padding: const EdgeInsetsDirectional.symmetric(
-          horizontal: StudioTokens.spaceMd,
-          vertical: StudioTokens.spaceXs,
-        ),
-        child: Text(
-          label,
-          style: TextStyle(
-            color: textColor,
-            fontSize: 12,
-            fontWeight: fontWeight,
-            fontFeatures: const [FontFeature.tabularFigures()],
+      child: Center(
+        widthFactor: 1,
+        child: Padding(
+          padding: const EdgeInsetsDirectional.symmetric(
+            horizontal: StudioTokens.spaceMd,
+            vertical: StudioTokens.spaceXs,
           ),
+          child: Text(
+            label,
+            style: TextStyle(
+              color: textColor,
+              fontSize: 12,
+              fontWeight: fontWeight,
+              fontFeatures: const [FontFeature.tabularFigures()],
+            ),
+          ),
+        ),
+      ),
+    );
+
+    if (onTap == null) {
+      return DecoratedBox(
+        decoration: BoxDecoration(
+          color: theme.surfaceElevated,
+          borderRadius: StudioTokens.radiusPill,
+          border: Border.all(color: borderColor),
+        ),
+        child: pillBody,
+      );
+    }
+
+    return Semantics(
+      button: true,
+      label: label,
+      child: Material(
+        color: theme.surfaceElevated,
+        shape: RoundedRectangleBorder(
+          borderRadius: StudioTokens.radiusPill,
+          side: BorderSide(color: borderColor),
+        ),
+        child: InkWell(
+          customBorder: const RoundedRectangleBorder(
+            borderRadius: StudioTokens.radiusPill,
+          ),
+          onTap: onTap,
+          child: ExcludeSemantics(child: pillBody),
         ),
       ),
     );

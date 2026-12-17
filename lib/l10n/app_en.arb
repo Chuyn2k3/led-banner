@@ -137,5 +137,14 @@
   "templateAirportTitle": "Airport Pickup",
   "templateConcertTitle": "Concert Cheering",
   "templateCarTitle": "Car Courtesy HUD",
-  "templateCafeTitle": "Bar & Cafe Order"
+  "templateCafeTitle": "Bar & Cafe Order",
+  "persistActionFailed": "Unable to update saved banners",
+  "exportStorageInsufficientError": "Not enough storage space to export video",
+  "exportEncoderUnavailableError": "Video encoder unavailable on this device",
+  "exportCancelledNotice": "Video export cancelled",
+  "iapCancelledError": "Purchase cancelled",
+  "iapUnavailableError": "In-app purchases unavailable right now",
+  "iapPurchaseFailedError": "Purchase could not be completed",
+  "restoreNotFoundNotice": "No previous Pro purchase found",
+  "closeAction": "Close"
 }

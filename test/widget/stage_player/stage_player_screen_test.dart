@@ -1,7 +1,13 @@
+import 'package:clock/clock.dart';
+import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:led_banner_studio/core/clock/clock_provider.dart';
+import 'package:led_banner_studio/data/database/app_database.dart';
+import 'package:led_banner_studio/data/repositories/entitlement_repository.dart';
+import 'package:led_banner_studio/data/repositories/preset_repository.dart';
 import 'package:led_banner_studio/features/beat_reactive/presentation/beat_reactive_notifier.dart';
 import 'package:led_banner_studio/features/crowd_sync/domain/crowd_sync_codec.dart';
 import 'package:led_banner_studio/features/crowd_sync/domain/crowd_sync_models.dart';
@@ -12,9 +18,56 @@ import 'package:led_banner_studio/features/stage_player/presentation/stage_playe
 import 'package:led_banner_studio/l10n/generated/app_localizations.dart';
 import 'package:led_banner_studio/services/audio/audio_beat_gateway.dart';
 import 'package:led_banner_studio/services/display/display_hardware_gateway.dart';
+import 'package:led_banner_studio/services/export/video_export_gateway.dart';
 import 'package:led_banner_studio/services/input/hardware_input_gateway.dart';
+import 'package:led_banner_studio/services/monetization/ad_gateway.dart';
+import 'package:led_banner_studio/services/monetization/iap_gateway.dart';
 import 'package:led_banner_studio/services/sync/p2p_sync_gateway.dart';
 import 'package:led_banner_studio/theme/studio_theme_extension.dart';
+
+ProviderContainer _createStageContainer(
+  WidgetTester tester, {
+  required FakeDisplayHardwareGateway fakeDisplay,
+  required FakeHardwareInputGateway fakeInput,
+  required FakeAudioBeatGateway fakeAudio,
+  required FakeP2pSyncGateway fakeP2p,
+  int Function()? readMonoMs,
+}) {
+  final db = AppDatabase(NativeDatabase.memory());
+  const clock = Clock();
+  final presetRepo = PresetRepository(db, clock);
+  final entitlementRepo = EntitlementRepository(db, clock);
+  final fakeIap = FakeIapGateway();
+  final fakeAds = FakeAdGateway();
+  final fakeExport = FakeVideoExportGateway();
+
+  addTearDown(db.close);
+  addTearDown(fakeInput.dispose);
+  addTearDown(fakeAudio.dispose);
+  addTearDown(fakeP2p.dispose);
+  addTearDown(fakeIap.dispose);
+  addTearDown(fakeAds.dispose);
+  addTearDown(fakeExport.dispose);
+
+  final container = ProviderContainer(
+    overrides: [
+      clockProvider.overrideWithValue(clock),
+      presetRepositoryProvider.overrideWithValue(presetRepo),
+      entitlementRepositoryProvider.overrideWithValue(entitlementRepo),
+      displayHardwareGatewayProvider.overrideWithValue(fakeDisplay),
+      hardwareInputGatewayProvider.overrideWithValue(fakeInput),
+      audioBeatGatewayProvider.overrideWithValue(fakeAudio),
+      p2pSyncGatewayProvider.overrideWithValue(fakeP2p),
+      iapGatewayProvider.overrideWithValue(fakeIap),
+      adGatewayProvider.overrideWithValue(fakeAds),
+      videoExportGatewayProvider.overrideWithValue(fakeExport),
+      if (readMonoMs != null)
+        monotonicClockMsProvider.overrideWithValue(readMonoMs),
+    ],
+  );
+  addTearDown(container.dispose);
+  return container;
+}
 
 void main() {
   testWidgets(
@@ -24,19 +77,14 @@ void main() {
       final fakeInput = FakeHardwareInputGateway();
       final fakeAudio = FakeAudioBeatGateway();
       final fakeP2p = FakeP2pSyncGateway();
-      addTearDown(fakeInput.dispose);
-      addTearDown(fakeAudio.dispose);
-      addTearDown(fakeP2p.dispose);
 
-      final container = ProviderContainer(
-        overrides: [
-          displayHardwareGatewayProvider.overrideWithValue(fakeDisplay),
-          hardwareInputGatewayProvider.overrideWithValue(fakeInput),
-          audioBeatGatewayProvider.overrideWithValue(fakeAudio),
-          p2pSyncGatewayProvider.overrideWithValue(fakeP2p),
-        ],
+      final container = _createStageContainer(
+        tester,
+        fakeDisplay: fakeDisplay,
+        fakeInput: fakeInput,
+        fakeAudio: fakeAudio,
+        fakeP2p: fakeP2p,
       );
-      addTearDown(container.dispose);
 
       container.read(bannerSessionProvider.notifier)
         ..updateActiveCueText('CUE ONE')
@@ -117,9 +165,6 @@ void main() {
       final fakeInput = FakeHardwareInputGateway();
       final fakeAudio = FakeAudioBeatGateway();
       final fakeP2p = FakeP2pSyncGateway();
-      addTearDown(fakeInput.dispose);
-      addTearDown(fakeAudio.dispose);
-      addTearDown(fakeP2p.dispose);
 
       var monoMs = 1000;
       final payload = CrowdSyncPayloadCodec.encode(
@@ -136,16 +181,14 @@ void main() {
         ),
       );
 
-      final container = ProviderContainer(
-        overrides: [
-          displayHardwareGatewayProvider.overrideWithValue(fakeDisplay),
-          hardwareInputGatewayProvider.overrideWithValue(fakeInput),
-          audioBeatGatewayProvider.overrideWithValue(fakeAudio),
-          p2pSyncGatewayProvider.overrideWithValue(fakeP2p),
-          monotonicClockMsProvider.overrideWithValue(() => monoMs),
-        ],
+      final container = _createStageContainer(
+        tester,
+        fakeDisplay: fakeDisplay,
+        fakeInput: fakeInput,
+        fakeAudio: fakeAudio,
+        fakeP2p: fakeP2p,
+        readMonoMs: () => monoMs,
       );
-      addTearDown(container.dispose);
 
       final syncNotifier = container.read(crowdSyncProvider.notifier)
         ..setTotalSlots(4)
@@ -202,6 +245,7 @@ void main() {
 
       await tester.pumpWidget(const SizedBox.shrink());
       container.dispose();
+      await tester.pump(const Duration(milliseconds: 1));
     },
   );
 }

@@ -103,6 +103,20 @@ class BannerSessionNotifier extends Notifier<BannerConfig> {
     );
   }
 
+  void applyBannerConfig(BannerConfig config) {
+    final nextCues = config.cues.isEmpty
+        ? const [CueItem(id: 'cue-1', text: 'WELCOME')]
+        : List<CueItem>.unmodifiable(config.cues);
+    final nextIndex = config.activeCueIndex.clamp(0, nextCues.length - 1);
+    if (nextCues.length + 1 > _nextIdCounter) {
+      _nextIdCounter = nextCues.length + 1;
+    }
+    state = config.copyWith(
+      cues: nextCues,
+      activeCueIndex: nextIndex,
+    );
+  }
+
   void setCustomMatrixRows(int rows) {
     state = state.copyWith(
       distancePreset: DistancePreset.custom,

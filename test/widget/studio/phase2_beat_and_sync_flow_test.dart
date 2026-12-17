@@ -1,10 +1,14 @@
 import 'package:clock/clock.dart';
+import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:led_banner_studio/app.dart';
 import 'package:led_banner_studio/core/clock/clock_provider.dart';
 import 'package:led_banner_studio/core/result/result.dart';
+import 'package:led_banner_studio/data/database/app_database.dart';
+import 'package:led_banner_studio/data/repositories/entitlement_repository.dart';
+import 'package:led_banner_studio/data/repositories/preset_repository.dart';
 import 'package:led_banner_studio/features/beat_reactive/presentation/beat_reactive_notifier.dart';
 import 'package:led_banner_studio/features/beat_reactive/presentation/widgets/beat_fallback_bar.dart';
 import 'package:led_banner_studio/features/crowd_sync/domain/crowd_sync_codec.dart';
@@ -14,10 +18,15 @@ import 'package:led_banner_studio/features/crowd_sync/presentation/widgets/crowd
 import 'package:led_banner_studio/features/crowd_sync/presentation/widgets/qr_matrix_painter.dart';
 import 'package:led_banner_studio/features/led_engine/presentation/banner_session_notifier.dart';
 import 'package:led_banner_studio/features/led_engine/presentation/optical_led_view.dart';
+import 'package:led_banner_studio/features/monetization/presentation/entitlement_notifier.dart';
+import 'package:led_banner_studio/features/monetization/presentation/pro_unlock_sheet.dart';
 import 'package:led_banner_studio/features/stage_player/presentation/stage_player_screen.dart';
 import 'package:led_banner_studio/services/audio/audio_beat_gateway.dart';
 import 'package:led_banner_studio/services/display/display_hardware_gateway.dart';
+import 'package:led_banner_studio/services/export/video_export_gateway.dart';
 import 'package:led_banner_studio/services/input/hardware_input_gateway.dart';
+import 'package:led_banner_studio/services/monetization/ad_gateway.dart';
+import 'package:led_banner_studio/services/monetization/iap_gateway.dart';
 import 'package:led_banner_studio/services/sync/p2p_sync_gateway.dart';
 import 'package:led_banner_studio/theme/studio_tokens.dart';
 
@@ -29,34 +38,59 @@ typedef _Phase2TestHarness = ({
   FakeP2pSyncGateway p2p,
 });
 
-_Phase2TestHarness _createHarness(
+Future<_Phase2TestHarness> _createHarness(
   WidgetTester tester, {
   FakeAudioBeatGateway? audio,
   FakeP2pSyncGateway? p2p,
   Clock? clock,
   int Function()? readMonoMs,
-}) {
+  bool grantPro = true,
+}) async {
+  final db = AppDatabase(NativeDatabase.memory());
+  final resolvedClock = clock ?? const Clock();
+  final presetRepo = PresetRepository(db, resolvedClock);
+  final entitlementRepo = EntitlementRepository(db, resolvedClock);
+  if (grantPro) {
+    await entitlementRepo.setLifetimePro(true);
+  }
+
   final fakeDisplay = FakeDisplayHardwareGateway();
   final fakeInput = FakeHardwareInputGateway();
   final fakeAudio = audio ?? FakeAudioBeatGateway();
   final fakeP2p = p2p ?? FakeP2pSyncGateway();
+  final fakeIap = FakeIapGateway();
+  final fakeAds = FakeAdGateway();
+  final fakeExport = FakeVideoExportGateway();
 
+  addTearDown(db.close);
   addTearDown(fakeInput.dispose);
   addTearDown(fakeAudio.dispose);
   addTearDown(fakeP2p.dispose);
+  addTearDown(fakeIap.dispose);
+  addTearDown(fakeAds.dispose);
+  addTearDown(fakeExport.dispose);
 
   final container = ProviderContainer(
     overrides: [
+      clockProvider.overrideWithValue(resolvedClock),
+      presetRepositoryProvider.overrideWithValue(presetRepo),
+      entitlementRepositoryProvider.overrideWithValue(entitlementRepo),
       displayHardwareGatewayProvider.overrideWithValue(fakeDisplay),
       hardwareInputGatewayProvider.overrideWithValue(fakeInput),
       audioBeatGatewayProvider.overrideWithValue(fakeAudio),
       p2pSyncGatewayProvider.overrideWithValue(fakeP2p),
-      if (clock != null) clockProvider.overrideWithValue(clock),
+      iapGatewayProvider.overrideWithValue(fakeIap),
+      adGatewayProvider.overrideWithValue(fakeAds),
+      videoExportGatewayProvider.overrideWithValue(fakeExport),
       if (readMonoMs != null)
         monotonicClockMsProvider.overrideWithValue(readMonoMs),
     ],
   );
   addTearDown(container.dispose);
+
+  await container
+      .read(entitlementProvider.notifier)
+      .initializeAndRestore(preloadAd: false);
 
   return (
     container: container,
@@ -73,7 +107,7 @@ void main() {
       'Beat MicPermissionDenied shows BeatFallbackBar, updates BPM on 400ms tap-tempo, and drives OpticalLedView beatLevel > 0',
       (tester) async {
         var now = DateTime.utc(2026, 12, 17, 12);
-        final harness = _createHarness(
+        final harness = await _createHarness(
           tester,
           audio: FakeAudioBeatGateway(
             startOutcome: const Err(MicPermissionDenied()),
@@ -127,13 +161,14 @@ void main() {
 
         await tester.pumpWidget(const SizedBox.shrink());
         harness.container.dispose();
+        await tester.pump(const Duration(milliseconds: 1));
       },
     );
 
     testWidgets(
       'Sync Host with P2pBleUnavailable falls back to Optical QR, updates slot count, and tears down cleanly',
       (tester) async {
-        final harness = _createHarness(
+        final harness = await _createHarness(
           tester,
           p2p: FakeP2pSyncGateway(
             hostResult: const Err(P2pBleUnavailable()),
@@ -194,6 +229,7 @@ void main() {
 
         await tester.pumpWidget(const SizedBox.shrink());
         harness.container.dispose();
+        await tester.pump(const Duration(milliseconds: 1));
       },
     );
 
@@ -201,7 +237,7 @@ void main() {
       'Sync Join via 3 QR frames calibrates, selects Slot 2/3, and opens StagePlayerScreen with synced OpticalLedView',
       (tester) async {
         var monoMs = 1000;
-        final harness = _createHarness(
+        final harness = await _createHarness(
           tester,
           readMonoMs: () => monoMs,
         );
@@ -314,6 +350,7 @@ void main() {
 
         await tester.pumpWidget(const SizedBox.shrink());
         harness.container.dispose();
+        await tester.pump(const Duration(milliseconds: 1));
       },
     );
 
@@ -333,7 +370,7 @@ void main() {
             tester.view.resetDevicePixelRatio();
           });
 
-          final harness = _createHarness(
+          final harness = await _createHarness(
             tester,
             audio: FakeAudioBeatGateway(
               startOutcome: const Err(MicPermissionDenied()),
@@ -391,8 +428,59 @@ void main() {
 
           await tester.pumpWidget(const SizedBox.shrink());
           harness.container.dispose();
+          await tester.pump(const Duration(milliseconds: 1));
         },
       );
     }
+
+    testWidgets(
+      'non-Pro user tapping Beat or Crowd-Sync actions opens ProUnlockSheet instead of activating',
+      (tester) async {
+        final harness = await _createHarness(tester, grantPro: false);
+
+        await tester.pumpWidget(
+          UncontrolledProviderScope(
+            container: harness.container,
+            child: const LedStudioApp(),
+          ),
+        );
+        await tester.pump();
+
+        await tester.ensureVisible(find.text('Beat'));
+        await tester.tap(find.text('Beat'));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 250));
+
+        expect(find.byType(ProUnlockSheet), findsOneWidget);
+        expect(
+          harness.container.read(beatReactiveProvider).mode,
+          BeatMode.inactive,
+        );
+
+        await tester.tap(find.byTooltip('Close'));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 250));
+        expect(find.byType(ProUnlockSheet), findsNothing);
+
+        await tester.ensureVisible(find.text('Sync'));
+        await tester.tap(find.text('Sync'));
+        await tester.pump();
+
+        await tester.ensureVisible(find.text('Start Sync'));
+        await tester.tap(find.text('Start Sync'));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 250));
+
+        expect(find.byType(ProUnlockSheet), findsOneWidget);
+        expect(
+          harness.container.read(crowdSyncProvider).role,
+          CrowdSyncRole.idle,
+        );
+
+        await tester.pumpWidget(const SizedBox.shrink());
+        harness.container.dispose();
+        await tester.pump(const Duration(milliseconds: 1));
+      },
+    );
   });
 }

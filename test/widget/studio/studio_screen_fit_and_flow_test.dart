@@ -1,8 +1,14 @@
+import 'package:clock/clock.dart';
+import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:led_banner_studio/app.dart';
+import 'package:led_banner_studio/core/clock/clock_provider.dart';
 import 'package:led_banner_studio/core/result/result.dart';
+import 'package:led_banner_studio/data/database/app_database.dart';
+import 'package:led_banner_studio/data/repositories/entitlement_repository.dart';
+import 'package:led_banner_studio/data/repositories/preset_repository.dart';
 import 'package:led_banner_studio/features/beat_reactive/presentation/beat_reactive_notifier.dart';
 import 'package:led_banner_studio/features/beat_reactive/presentation/widgets/beat_fallback_bar.dart';
 import 'package:led_banner_studio/features/crowd_sync/domain/crowd_sync_models.dart';
@@ -11,12 +17,83 @@ import 'package:led_banner_studio/features/crowd_sync/presentation/widgets/crowd
 import 'package:led_banner_studio/features/crowd_sync/presentation/widgets/qr_matrix_painter.dart';
 import 'package:led_banner_studio/features/led_engine/domain/banner_config.dart';
 import 'package:led_banner_studio/features/led_engine/presentation/banner_session_notifier.dart';
+import 'package:led_banner_studio/features/monetization/presentation/entitlement_notifier.dart';
 import 'package:led_banner_studio/features/stage_player/presentation/stage_player_screen.dart';
 import 'package:led_banner_studio/features/studio/presentation/studio_screen.dart';
 import 'package:led_banner_studio/services/audio/audio_beat_gateway.dart';
 import 'package:led_banner_studio/services/display/display_hardware_gateway.dart';
+import 'package:led_banner_studio/services/export/video_export_gateway.dart';
 import 'package:led_banner_studio/services/input/hardware_input_gateway.dart';
+import 'package:led_banner_studio/services/monetization/ad_gateway.dart';
+import 'package:led_banner_studio/services/monetization/iap_gateway.dart';
 import 'package:led_banner_studio/services/sync/p2p_sync_gateway.dart';
+
+typedef _StudioTestEnv = ({
+  ProviderContainer container,
+  FakeDisplayHardwareGateway display,
+  FakeHardwareInputGateway input,
+  FakeAudioBeatGateway audio,
+  FakeP2pSyncGateway p2p,
+});
+
+Future<_StudioTestEnv> _createStudioTestEnv(
+  WidgetTester tester, {
+  FakeAudioBeatGateway? audio,
+  FakeP2pSyncGateway? p2p,
+  bool grantPro = false,
+}) async {
+  final db = AppDatabase(NativeDatabase.memory());
+  const clock = Clock();
+  final presetRepo = PresetRepository(db, clock);
+  final entitlementRepo = EntitlementRepository(db, clock);
+  if (grantPro) {
+    await entitlementRepo.setLifetimePro(true);
+  }
+
+  final fakeDisplay = FakeDisplayHardwareGateway();
+  final fakeInput = FakeHardwareInputGateway();
+  final fakeAudio = audio ?? FakeAudioBeatGateway();
+  final fakeP2p = p2p ?? FakeP2pSyncGateway();
+  final fakeIap = FakeIapGateway();
+  final fakeAds = FakeAdGateway();
+  final fakeExport = FakeVideoExportGateway();
+
+  addTearDown(db.close);
+  addTearDown(fakeInput.dispose);
+  addTearDown(fakeAudio.dispose);
+  addTearDown(fakeP2p.dispose);
+  addTearDown(fakeIap.dispose);
+  addTearDown(fakeAds.dispose);
+  addTearDown(fakeExport.dispose);
+
+  final container = ProviderContainer(
+    overrides: [
+      clockProvider.overrideWithValue(clock),
+      presetRepositoryProvider.overrideWithValue(presetRepo),
+      entitlementRepositoryProvider.overrideWithValue(entitlementRepo),
+      displayHardwareGatewayProvider.overrideWithValue(fakeDisplay),
+      hardwareInputGatewayProvider.overrideWithValue(fakeInput),
+      audioBeatGatewayProvider.overrideWithValue(fakeAudio),
+      p2pSyncGatewayProvider.overrideWithValue(fakeP2p),
+      iapGatewayProvider.overrideWithValue(fakeIap),
+      adGatewayProvider.overrideWithValue(fakeAds),
+      videoExportGatewayProvider.overrideWithValue(fakeExport),
+    ],
+  );
+  addTearDown(container.dispose);
+
+  await container
+      .read(entitlementProvider.notifier)
+      .initializeAndRestore(preloadAd: false);
+
+  return (
+    container: container,
+    display: fakeDisplay,
+    input: fakeInput,
+    audio: fakeAudio,
+    p2p: fakeP2p,
+  );
+}
 
 Future<void> _pumpStudioAtSize(
   WidgetTester tester, {
@@ -30,22 +107,11 @@ Future<void> _pumpStudioAtSize(
     tester.view.resetDevicePixelRatio();
   });
 
-  final fakeDisplay = FakeDisplayHardwareGateway();
-  final fakeInput = FakeHardwareInputGateway();
-  final fakeAudio = FakeAudioBeatGateway();
-  final fakeP2p = FakeP2pSyncGateway();
-  addTearDown(fakeInput.dispose);
-  addTearDown(fakeAudio.dispose);
-  addTearDown(fakeP2p.dispose);
+  final env = await _createStudioTestEnv(tester);
 
   await tester.pumpWidget(
-    ProviderScope(
-      overrides: [
-        displayHardwareGatewayProvider.overrideWithValue(fakeDisplay),
-        hardwareInputGatewayProvider.overrideWithValue(fakeInput),
-        audioBeatGatewayProvider.overrideWithValue(fakeAudio),
-        p2pSyncGatewayProvider.overrideWithValue(fakeP2p),
-      ],
+    UncontrolledProviderScope(
+      container: env.container,
       child: MediaQuery(
         data: MediaQueryData.fromView(tester.view).copyWith(
           size: logicalSize,
@@ -81,23 +147,9 @@ void main() {
     testWidgets(
       '2-second launch-to-display flow updates live config and opens StagePlayerScreen',
       (tester) async {
-        final fakeDisplay = FakeDisplayHardwareGateway();
-        final fakeInput = FakeHardwareInputGateway();
-        final fakeAudio = FakeAudioBeatGateway();
-        final fakeP2p = FakeP2pSyncGateway();
-        addTearDown(fakeInput.dispose);
-        addTearDown(fakeAudio.dispose);
-        addTearDown(fakeP2p.dispose);
-
-        final container = ProviderContainer(
-          overrides: [
-            displayHardwareGatewayProvider.overrideWithValue(fakeDisplay),
-            hardwareInputGatewayProvider.overrideWithValue(fakeInput),
-            audioBeatGatewayProvider.overrideWithValue(fakeAudio),
-            p2pSyncGatewayProvider.overrideWithValue(fakeP2p),
-          ],
-        );
-        addTearDown(container.dispose);
+        final env = await _createStudioTestEnv(tester);
+        final container = env.container;
+        final fakeDisplay = env.display;
 
         await tester.pumpWidget(
           UncontrolledProviderScope(
@@ -139,23 +191,9 @@ void main() {
     testWidgets(
       'cue advanced on locked StagePlayerScreen syncs back to StudioScreen TextField on exit',
       (tester) async {
-        final fakeDisplay = FakeDisplayHardwareGateway();
-        final fakeInput = FakeHardwareInputGateway();
-        final fakeAudio = FakeAudioBeatGateway();
-        final fakeP2p = FakeP2pSyncGateway();
-        addTearDown(fakeInput.dispose);
-        addTearDown(fakeAudio.dispose);
-        addTearDown(fakeP2p.dispose);
-
-        final container = ProviderContainer(
-          overrides: [
-            displayHardwareGatewayProvider.overrideWithValue(fakeDisplay),
-            hardwareInputGatewayProvider.overrideWithValue(fakeInput),
-            audioBeatGatewayProvider.overrideWithValue(fakeAudio),
-            p2pSyncGatewayProvider.overrideWithValue(fakeP2p),
-          ],
-        );
-        addTearDown(container.dispose);
+        final env = await _createStudioTestEnv(tester);
+        final container = env.container;
+        final fakeInput = env.input;
 
         container.read(bannerSessionProvider.notifier)
           ..updateActiveCueText('CUE ONE')
@@ -216,25 +254,14 @@ void main() {
     testWidgets(
       'toggling Beat on denied mic shows BeatFallbackBar and records tap tempo',
       (tester) async {
-        final fakeDisplay = FakeDisplayHardwareGateway();
-        final fakeInput = FakeHardwareInputGateway();
-        final fakeAudio = FakeAudioBeatGateway(
-          startOutcome: const Err(MicPermissionDenied()),
+        final env = await _createStudioTestEnv(
+          tester,
+          audio: FakeAudioBeatGateway(
+            startOutcome: const Err(MicPermissionDenied()),
+          ),
+          grantPro: true,
         );
-        final fakeP2p = FakeP2pSyncGateway();
-        addTearDown(fakeInput.dispose);
-        addTearDown(fakeAudio.dispose);
-        addTearDown(fakeP2p.dispose);
-
-        final container = ProviderContainer(
-          overrides: [
-            displayHardwareGatewayProvider.overrideWithValue(fakeDisplay),
-            hardwareInputGatewayProvider.overrideWithValue(fakeInput),
-            audioBeatGatewayProvider.overrideWithValue(fakeAudio),
-            p2pSyncGatewayProvider.overrideWithValue(fakeP2p),
-          ],
-        );
-        addTearDown(container.dispose);
+        final container = env.container;
 
         await tester.pumpWidget(
           UncontrolledProviderScope(
@@ -272,28 +299,15 @@ void main() {
 
         await tester.pumpWidget(const SizedBox.shrink());
         container.dispose();
+        await tester.pump(const Duration(milliseconds: 1));
       },
     );
 
     testWidgets(
       'Sync tab hosts CrowdSyncPanel and opens StagePlayerScreen on Start Synced Display',
       (tester) async {
-        final fakeDisplay = FakeDisplayHardwareGateway();
-        final fakeInput = FakeHardwareInputGateway();
-        final fakeAudio = FakeAudioBeatGateway();
-        final fakeP2p = FakeP2pSyncGateway();
-        addTearDown(fakeInput.dispose);
-        addTearDown(fakeAudio.dispose);
-        addTearDown(fakeP2p.dispose);
-
-        final container = ProviderContainer(
-          overrides: [
-            displayHardwareGatewayProvider.overrideWithValue(fakeDisplay),
-            hardwareInputGatewayProvider.overrideWithValue(fakeInput),
-            audioBeatGatewayProvider.overrideWithValue(fakeAudio),
-            p2pSyncGatewayProvider.overrideWithValue(fakeP2p),
-          ],
-        );
+        final env = await _createStudioTestEnv(tester, grantPro: true);
+        final container = env.container;
 
         await tester.pumpWidget(
           UncontrolledProviderScope(
@@ -329,6 +343,7 @@ void main() {
 
         await tester.pumpWidget(const SizedBox.shrink());
         container.dispose();
+        await tester.pump(const Duration(milliseconds: 1));
       },
     );
 
@@ -342,24 +357,14 @@ void main() {
           tester.view.resetDevicePixelRatio();
         });
 
-        final fakeDisplay = FakeDisplayHardwareGateway();
-        final fakeInput = FakeHardwareInputGateway();
-        final fakeAudio = FakeAudioBeatGateway(
-          startOutcome: const Err(MicPermissionDenied()),
+        final env = await _createStudioTestEnv(
+          tester,
+          audio: FakeAudioBeatGateway(
+            startOutcome: const Err(MicPermissionDenied()),
+          ),
+          grantPro: true,
         );
-        final fakeP2p = FakeP2pSyncGateway();
-        addTearDown(fakeInput.dispose);
-        addTearDown(fakeAudio.dispose);
-        addTearDown(fakeP2p.dispose);
-
-        final container = ProviderContainer(
-          overrides: [
-            displayHardwareGatewayProvider.overrideWithValue(fakeDisplay),
-            hardwareInputGatewayProvider.overrideWithValue(fakeInput),
-            audioBeatGatewayProvider.overrideWithValue(fakeAudio),
-            p2pSyncGatewayProvider.overrideWithValue(fakeP2p),
-          ],
-        );
+        final container = env.container;
 
         await tester.pumpWidget(
           UncontrolledProviderScope(
@@ -386,28 +391,17 @@ void main() {
 
         await tester.pumpWidget(const SizedBox.shrink());
         container.dispose();
+        await tester.pump(const Duration(milliseconds: 1));
       },
     );
 
     testWidgets(
       'app lifecycle pause and resume while StagePlayerScreen is pushed forwards once without racing BLE advertising',
       (tester) async {
-        final fakeDisplay = FakeDisplayHardwareGateway();
-        final fakeInput = FakeHardwareInputGateway();
-        final fakeAudio = FakeAudioBeatGateway();
-        final fakeP2p = FakeP2pSyncGateway();
-        addTearDown(fakeInput.dispose);
-        addTearDown(fakeAudio.dispose);
-        addTearDown(fakeP2p.dispose);
-
-        final container = ProviderContainer(
-          overrides: [
-            displayHardwareGatewayProvider.overrideWithValue(fakeDisplay),
-            hardwareInputGatewayProvider.overrideWithValue(fakeInput),
-            audioBeatGatewayProvider.overrideWithValue(fakeAudio),
-            p2pSyncGatewayProvider.overrideWithValue(fakeP2p),
-          ],
-        );
+        final env = await _createStudioTestEnv(tester, grantPro: true);
+        final container = env.container;
+        final fakeDisplay = env.display;
+        final fakeP2p = env.p2p;
 
         await tester.pumpWidget(
           UncontrolledProviderScope(
@@ -457,6 +451,7 @@ void main() {
 
         await tester.pumpWidget(const SizedBox.shrink());
         container.dispose();
+        await tester.pump(const Duration(milliseconds: 1));
       },
     );
   });

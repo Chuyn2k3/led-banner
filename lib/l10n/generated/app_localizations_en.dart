@@ -297,4 +297,33 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get templateCafeTitle => 'Bar & Cafe Order';
+
+  @override
+  String get persistActionFailed => 'Unable to update saved banners';
+
+  @override
+  String get exportStorageInsufficientError =>
+      'Not enough storage space to export video';
+
+  @override
+  String get exportEncoderUnavailableError =>
+      'Video encoder unavailable on this device';
+
+  @override
+  String get exportCancelledNotice => 'Video export cancelled';
+
+  @override
+  String get iapCancelledError => 'Purchase cancelled';
+
+  @override
+  String get iapUnavailableError => 'In-app purchases unavailable right now';
+
+  @override
+  String get iapPurchaseFailedError => 'Purchase could not be completed';
+
+  @override
+  String get restoreNotFoundNotice => 'No previous Pro purchase found';
+
+  @override
+  String get closeAction => 'Close';
 }
