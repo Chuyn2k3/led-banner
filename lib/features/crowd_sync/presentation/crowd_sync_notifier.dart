@@ -136,6 +136,7 @@ class CrowdSyncNotifier extends Notifier<CrowdSyncState> {
   static const int _hostStartCountdownMs = 1200;
   static const int _minSlots = 2;
   static const int _maxSlots = 8;
+  static const int _maxQrObservations = 12;
   static const String _roomCodeAlphabet = '23456789ABCDEFGHJKMNPQRSTUVWXYZ';
 
   late P2pSyncGateway _gateway;
@@ -144,6 +145,12 @@ class CrowdSyncNotifier extends Notifier<CrowdSyncState> {
   Timer? _qrRefreshTimer;
   final List<({int hostNowMs, int localMonoMs})> _qrObservations = [];
   BannerConfig? _activeHostConfig;
+  ({
+    String text,
+    int matrixRows,
+    double velocityDpPerSec,
+    int primaryColorArgb,
+  })? _lastAppliedBannerSnapshot;
   int _sessionEpoch = 0;
   bool _isDisposed = false;
 
@@ -159,6 +166,7 @@ class CrowdSyncNotifier extends Notifier<CrowdSyncState> {
       _cancelQrRefreshTimer();
       _qrObservations.clear();
       _activeHostConfig = null;
+      _lastAppliedBannerSnapshot = null;
       unawaited(gateway.stopHostAdvertising());
     });
 
@@ -176,6 +184,7 @@ class CrowdSyncNotifier extends Notifier<CrowdSyncState> {
     _cancelQrRefreshTimer();
     _qrObservations.clear();
     _activeHostConfig = config;
+    _lastAppliedBannerSnapshot = null;
 
     final resolvedSlots =
         (totalSlots ?? state.totalSlots).clamp(_minSlots, _maxSlots);
@@ -207,37 +216,11 @@ class CrowdSyncNotifier extends Notifier<CrowdSyncState> {
     );
 
     _startQrRefreshTimer(epoch);
-
-    final result = await _gateway.startHostAdvertising(
+    await _advertiseHostPayload(
+      epoch: epoch,
       roomCode: roomCode,
       encodedPayload: initialPayload,
     );
-
-    if (_isDisposed || _sessionEpoch != epoch) {
-      if (result is Ok<void, P2pSyncFailure>) {
-        unawaited(_gateway.stopHostAdvertising());
-      }
-      return;
-    }
-
-    switch (result) {
-      case Ok():
-        state = state.copyWith(
-          transport: CrowdSyncTransport.ble,
-          isAdvertising: true,
-          clearFailure: true,
-        );
-      case Err(:final failure):
-        final mappedFailure = switch (failure) {
-          P2pBleUnavailable() => const BleUnavailable(),
-          P2pConnectionFailed() => const BleUnavailable(),
-        };
-        state = state.copyWith(
-          transport: CrowdSyncTransport.opticalQr,
-          isAdvertising: false,
-          failure: mappedFailure,
-        );
-    }
   }
 
   void setTotalSlots(int count) {
@@ -255,11 +238,22 @@ class CrowdSyncNotifier extends Notifier<CrowdSyncState> {
         sessionStartHostMs: state.sessionStartHostMs,
         hostNowMs: _readMonoMs(),
       );
+      final shouldAdvertiseBle =
+          state.transport == CrowdSyncTransport.ble || state.isAdvertising;
       state = state.copyWith(
         totalSlots: clampedTotal,
         slotIndex: clampedSlot,
         currentQrPayload: refreshedPayload,
       );
+      if (shouldAdvertiseBle) {
+        unawaited(
+          _advertiseHostPayload(
+            epoch: _sessionEpoch,
+            roomCode: state.roomCode,
+            encodedPayload: refreshedPayload,
+          ),
+        );
+      }
       return;
     }
 
@@ -290,8 +284,16 @@ class CrowdSyncNotifier extends Notifier<CrowdSyncState> {
     _cancelQrRefreshTimer();
     _qrObservations.clear();
     _activeHostConfig = null;
-    if (state.isAdvertising) {
-      unawaited(_gateway.stopHostAdvertising());
+    _lastAppliedBannerSnapshot = null;
+
+    if (state.role == CrowdSyncRole.host) {
+      if (state.isAdvertising) {
+        unawaited(_gateway.stopHostAdvertising());
+      }
+      state = const CrowdSyncState.idle().copyWith(
+        totalSlots: state.totalSlots,
+        slotIndex: state.slotIndex,
+      );
     }
 
     final bleResult = await _gateway.connectAndSampleBle(
@@ -340,6 +342,7 @@ class CrowdSyncNotifier extends Notifier<CrowdSyncState> {
 
               case Ok(value: final offset):
                 _applyFrameToBanner(frame);
+                _lastAppliedBannerSnapshot = _snapshotForFrame(frame);
                 state = state.copyWith(
                   role: CrowdSyncRole.joiner,
                   transport: CrowdSyncTransport.ble,
@@ -376,8 +379,10 @@ class CrowdSyncNotifier extends Notifier<CrowdSyncState> {
       case Ok(value: final frame):
         final switchingSession = state.role != CrowdSyncRole.joiner ||
             state.roomCode != frame.roomCode;
+        final wasCalibrated = !switchingSession && state.isCalibrated;
         if (switchingSession) {
           _qrObservations.clear();
+          _lastAppliedBannerSnapshot = null;
           if (state.role == CrowdSyncRole.host) {
             _sessionEpoch++;
             _cancelQrRefreshTimer();
@@ -388,6 +393,9 @@ class CrowdSyncNotifier extends Notifier<CrowdSyncState> {
           }
         }
 
+        if (_qrObservations.length >= _maxQrObservations) {
+          _qrObservations.removeAt(0);
+        }
         _qrObservations.add(
           (hostNowMs: frame.hostNowMs, localMonoMs: localMonoMs),
         );
@@ -421,7 +429,11 @@ class CrowdSyncNotifier extends Notifier<CrowdSyncState> {
             return Err(failure);
 
           case Ok(value: final offset):
-            _applyFrameToBanner(frame);
+            final snapshot = _snapshotForFrame(frame);
+            if (!wasCalibrated || _lastAppliedBannerSnapshot != snapshot) {
+              _applyFrameToBanner(frame);
+              _lastAppliedBannerSnapshot = snapshot;
+            }
             state = CrowdSyncState(
               role: CrowdSyncRole.joiner,
               transport: CrowdSyncTransport.opticalQr,
@@ -457,12 +469,14 @@ class CrowdSyncNotifier extends Notifier<CrowdSyncState> {
   Future<void> stopSession() async {
     if (_isDisposed) return;
 
-    _sessionEpoch++;
+    final epoch = ++_sessionEpoch;
     _cancelQrRefreshTimer();
     _qrObservations.clear();
     _activeHostConfig = null;
+    _lastAppliedBannerSnapshot = null;
+    state = const CrowdSyncState.idle();
     await _gateway.stopHostAdvertising();
-    if (!_isDisposed) {
+    if (!_isDisposed && _sessionEpoch == epoch) {
       state = const CrowdSyncState.idle();
     }
   }
@@ -470,13 +484,76 @@ class CrowdSyncNotifier extends Notifier<CrowdSyncState> {
   Future<void> pauseForLifecycle() async {
     if (_isDisposed) return;
 
-    _sessionEpoch++;
+    final epoch = ++_sessionEpoch;
     _cancelQrRefreshTimer();
     if (state.role == CrowdSyncRole.host) {
+      state = state.copyWith(isAdvertising: false);
       await _gateway.stopHostAdvertising();
-      if (!_isDisposed) {
+      if (!_isDisposed && _sessionEpoch == epoch) {
         state = state.copyWith(isAdvertising: false);
       }
+    }
+  }
+
+  Future<void> resumeFromLifecycle() async {
+    if (_isDisposed) return;
+
+    final hostConfig = _activeHostConfig;
+    if (state.role != CrowdSyncRole.host || hostConfig == null) {
+      return;
+    }
+
+    final epoch = ++_sessionEpoch;
+    final refreshedPayload = _encodeHostPayload(
+      config: hostConfig,
+      roomCode: state.roomCode,
+      totalSlots: state.totalSlots,
+      sessionStartHostMs: state.sessionStartHostMs,
+      hostNowMs: _readMonoMs(),
+    );
+    state = state.copyWith(currentQrPayload: refreshedPayload);
+    _startQrRefreshTimer(epoch);
+    await _advertiseHostPayload(
+      epoch: epoch,
+      roomCode: state.roomCode,
+      encodedPayload: refreshedPayload,
+    );
+  }
+
+  Future<void> _advertiseHostPayload({
+    required int epoch,
+    required String roomCode,
+    required String encodedPayload,
+  }) async {
+    final result = await _gateway.startHostAdvertising(
+      roomCode: roomCode,
+      encodedPayload: encodedPayload,
+    );
+
+    if (_isDisposed || _sessionEpoch != epoch) {
+      if (result is Ok<void, P2pSyncFailure>) {
+        unawaited(_gateway.stopHostAdvertising());
+      }
+      return;
+    }
+
+    switch (result) {
+      case Ok():
+        state = state.copyWith(
+          transport: CrowdSyncTransport.ble,
+          isAdvertising: true,
+          clearFailure: true,
+        );
+      case Err(:final failure):
+        final mappedFailure = switch (failure) {
+          P2pBleUnavailable() => const BleUnavailable(),
+          P2pConnectionFailed() => const BleUnavailable(),
+        };
+        state = state.copyWith(
+          transport: CrowdSyncTransport.opticalQr,
+          isAdvertising: false,
+          failure: mappedFailure,
+        );
     }
   }
 
@@ -530,6 +607,18 @@ class CrowdSyncNotifier extends Notifier<CrowdSyncState> {
     );
     return CrowdSyncPayloadCodec.encode(frame);
   }
+
+  ({
+    String text,
+    int matrixRows,
+    double velocityDpPerSec,
+    int primaryColorArgb,
+  }) _snapshotForFrame(CrowdSyncQrFrame frame) => (
+        text: frame.text,
+        matrixRows: frame.matrixRows,
+        velocityDpPerSec: frame.velocityDpPerSec,
+        primaryColorArgb: frame.primaryColorArgb,
+      );
 
   void _applyFrameToBanner(CrowdSyncQrFrame frame) {
     ref.read(bannerSessionProvider.notifier)

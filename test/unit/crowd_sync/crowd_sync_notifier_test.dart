@@ -642,5 +642,328 @@ void main() {
         }
       },
     );
+
+    testWidgets(
+      'resumeFromLifecycle restarts host QR refresh timer and BLE advertising, and falls back to opticalQr if BLE is unavailable',
+      (tester) async {
+        var monoMs = 1000;
+        final gateway = FakeP2pSyncGateway()
+          ..hostResult = const Ok<void, P2pSyncFailure>(null);
+        final container = ProviderContainer(
+          overrides: [
+            p2pSyncGatewayProvider.overrideWithValue(gateway),
+            monotonicClockMsProvider.overrideWithValue(() => monoMs),
+          ],
+        );
+
+        try {
+          final notifier = container.read(crowdSyncProvider.notifier);
+          await notifier.startHosting(
+            config: BannerConfig.initial(),
+            customRoomCode: 'LIFE',
+          );
+          expect(container.read(crowdSyncProvider).isAdvertising, isTrue);
+          expect(gateway.startAdvertisingCount, 1);
+
+          await notifier.pauseForLifecycle();
+          expect(container.read(crowdSyncProvider).isAdvertising, isFalse);
+
+          // Resume with BLE available
+          monoMs = 2000;
+          await notifier.resumeFromLifecycle();
+          final resumed = container.read(crowdSyncProvider);
+          expect(resumed.role, CrowdSyncRole.host);
+          expect(resumed.transport, CrowdSyncTransport.ble);
+          expect(resumed.isAdvertising, isTrue);
+          expect(gateway.startAdvertisingCount, 2);
+
+          final resumedFrame = (CrowdSyncPayloadCodec.decode(
+            resumed.currentQrPayload!,
+          ) as Ok<CrowdSyncQrFrame, CrowdSyncFailure>)
+              .value;
+          expect(resumedFrame.hostNowMs, 2000);
+
+          // Timer refreshes QR payload again after 66ms
+          monoMs = 2066;
+          await tester.pump(const Duration(milliseconds: 66));
+          final tickedFrame = (CrowdSyncPayloadCodec.decode(
+            container.read(crowdSyncProvider).currentQrPayload!,
+          ) as Ok<CrowdSyncQrFrame, CrowdSyncFailure>)
+              .value;
+          expect(tickedFrame.hostNowMs, 2066);
+
+          // Pause then resume when BLE becomes unavailable -> falls back to opticalQr while keeping host active
+          await notifier.pauseForLifecycle();
+          gateway.hostResult =
+              const Err<void, P2pSyncFailure>(P2pBleUnavailable());
+          monoMs = 3000;
+          await notifier.resumeFromLifecycle();
+
+          final fallbackState = container.read(crowdSyncProvider);
+          expect(fallbackState.role, CrowdSyncRole.host);
+          expect(fallbackState.transport, CrowdSyncTransport.opticalQr);
+          expect(fallbackState.isAdvertising, isFalse);
+          expect(fallbackState.failure, const BleUnavailable());
+        } finally {
+          container.dispose();
+          gateway.dispose();
+        }
+      },
+    );
+
+    testWidgets(
+      'setTotalSlots while hosting over BLE updates gateway.lastEncodedPayload with new totalSlots',
+      (tester) async {
+        const monoMs = 1000;
+        final gateway = FakeP2pSyncGateway()
+          ..hostResult = const Ok<void, P2pSyncFailure>(null);
+        final container = ProviderContainer(
+          overrides: [
+            p2pSyncGatewayProvider.overrideWithValue(gateway),
+            monotonicClockMsProvider.overrideWithValue(() => monoMs),
+          ],
+        );
+
+        try {
+          final notifier = container.read(crowdSyncProvider.notifier);
+          await notifier.startHosting(
+            config: BannerConfig.initial(),
+            totalSlots: 3,
+            customRoomCode: 'SLOT',
+          );
+          expect(gateway.startAdvertisingCount, 1);
+
+          notifier.setTotalSlots(6);
+          await tester.pump();
+
+          expect(gateway.startAdvertisingCount, 2);
+          expect(gateway.lastEncodedPayload, isNotNull);
+          final advertisedFrame = (CrowdSyncPayloadCodec.decode(
+            gateway.lastEncodedPayload!,
+          ) as Ok<CrowdSyncQrFrame, CrowdSyncFailure>)
+              .value;
+          expect(advertisedFrame.totalSlots, 6);
+        } finally {
+          container.dispose();
+          gateway.dispose();
+        }
+      },
+    );
+
+    testWidgets(
+      'stopSession and pauseForLifecycle do not clobber a concurrent startHosting when stopHostAdvertising awaits',
+      (tester) async {
+        final stopGate = Completer<void>();
+        final gateway = _DelayedStopP2pGateway(stopGate: stopGate);
+        final container = ProviderContainer(
+          overrides: [
+            p2pSyncGatewayProvider.overrideWithValue(gateway),
+            monotonicClockMsProvider.overrideWithValue(() => 1000),
+          ],
+        );
+
+        try {
+          final notifier = container.read(crowdSyncProvider.notifier);
+          await notifier.startHosting(
+            config: BannerConfig.initial(),
+            customRoomCode: 'ONE1',
+          );
+
+          // Start stopSession(), which awaits stopHostAdvertising()
+          final pendingStop = notifier.stopSession();
+          // Concurrently start a brand-new host session
+          final pendingRestart = notifier.startHosting(
+            config: BannerConfig.initial(),
+            customRoomCode: 'TWO2',
+          );
+
+          stopGate.complete();
+          await Future.wait([pendingStop, pendingRestart]);
+
+          final afterStopRace = container.read(crowdSyncProvider);
+          expect(afterStopRace.role, CrowdSyncRole.host);
+          expect(afterStopRace.roomCode, 'TWO2');
+          expect(afterStopRace.isAdvertising, isTrue);
+
+          // Now test pauseForLifecycle() racing against startHosting()
+          final pauseStopGate = Completer<void>();
+          gateway.stopGate = pauseStopGate;
+
+          final pendingPause = notifier.pauseForLifecycle();
+          final pendingResumeHost = notifier.startHosting(
+            config: BannerConfig.initial(),
+            customRoomCode: 'THRE',
+          );
+
+          pauseStopGate.complete();
+          await Future.wait([pendingPause, pendingResumeHost]);
+
+          final afterPauseRace = container.read(crowdSyncProvider);
+          expect(afterPauseRace.role, CrowdSyncRole.host);
+          expect(afterPauseRace.roomCode, 'THRE');
+          expect(afterPauseRace.isAdvertising, isTrue);
+        } finally {
+          container.dispose();
+          gateway.dispose();
+        }
+      },
+    );
+
+    testWidgets(
+      'joinViaBle failure from Host clears stale host role and currentQrPayload',
+      (tester) async {
+        final gateway = FakeP2pSyncGateway()
+          ..hostResult = const Ok<void, P2pSyncFailure>(null)
+          ..joinResult = const Err<BleConnectResult, P2pSyncFailure>(
+            P2pConnectionFailed(),
+          );
+        final container = ProviderContainer(
+          overrides: [
+            p2pSyncGatewayProvider.overrideWithValue(gateway),
+            monotonicClockMsProvider.overrideWithValue(() => 1000),
+          ],
+        );
+
+        try {
+          final notifier = container.read(crowdSyncProvider.notifier);
+          await notifier.startHosting(
+            config: BannerConfig.initial(),
+            totalSlots: 4,
+            customRoomCode: 'HOST',
+          );
+          expect(container.read(crowdSyncProvider).role, CrowdSyncRole.host);
+          expect(
+            container.read(crowdSyncProvider).currentQrPayload,
+            isNotNull,
+          );
+
+          final joinResult = await notifier.joinViaBle('JOIN');
+          expect(
+            joinResult,
+            const Err<void, CrowdSyncFailure>(CalibrationTimeout()),
+          );
+
+          final state = container.read(crowdSyncProvider);
+          expect(state.role, CrowdSyncRole.idle);
+          expect(state.currentQrPayload, isNull);
+          expect(state.isAdvertising, isFalse);
+          expect(state.isCalibrated, isFalse);
+          expect(state.failure, const CalibrationTimeout());
+          expect(state.totalSlots, 4);
+        } finally {
+          container.dispose();
+          gateway.dispose();
+        }
+      },
+    );
+
+    testWidgets(
+      'ingestScannedQrPayload bounds rolling observations and skips redundant banner writes when unchanged',
+      (tester) async {
+        var monoMs = 1000;
+        final gateway = FakeP2pSyncGateway();
+        final container = ProviderContainer(
+          overrides: [
+            p2pSyncGatewayProvider.overrideWithValue(gateway),
+            monotonicClockMsProvider.overrideWithValue(() => monoMs),
+          ],
+        );
+
+        try {
+          final notifier = container.read(crowdSyncProvider.notifier);
+          var bannerUpdates = 0;
+          container.listen(bannerSessionProvider, (_, __) {
+            bannerUpdates++;
+          });
+
+          String encodeAt(int hostNowMs, {String text = 'SAME'}) {
+            return CrowdSyncPayloadCodec.encode(
+              CrowdSyncQrFrame(
+                protocolVersion: CrowdSyncQrFrame.currentVersion,
+                roomCode: 'CAP1',
+                text: text,
+                totalSlots: 3,
+                sessionStartHostMs: 9000,
+                hostNowMs: hostNowMs,
+                velocityDpPerSec: 220,
+                matrixRows: 20,
+                primaryColorArgb: StudioTokens.ledSwatches[0].value,
+              ),
+            );
+          }
+
+          for (var i = 0; i < 15; i++) {
+            monoMs = 1000 + (i * 66);
+            expect(
+              notifier.ingestScannedQrPayload(encodeAt(monoMs + 500)),
+              const Ok<void, CrowdSyncFailure>(null),
+            );
+          }
+
+          final updatesAfterSameText = bannerUpdates;
+          expect(updatesAfterSameText, greaterThan(0));
+
+          // Next frame with identical banner properties should NOT write to bannerSessionProvider again
+          monoMs += 66;
+          expect(
+            notifier.ingestScannedQrPayload(encodeAt(monoMs + 500)),
+            const Ok<void, CrowdSyncFailure>(null),
+          );
+          expect(bannerUpdates, updatesAfterSameText);
+
+          // Changing text DOES update bannerSessionProvider
+          monoMs += 66;
+          expect(
+            notifier.ingestScannedQrPayload(
+              encodeAt(monoMs + 500, text: 'CHANGED'),
+            ),
+            const Ok<void, CrowdSyncFailure>(null),
+          );
+          expect(bannerUpdates, greaterThan(updatesAfterSameText));
+          expect(container.read(bannerSessionProvider).activeText, 'CHANGED');
+        } finally {
+          container.dispose();
+          gateway.dispose();
+        }
+      },
+    );
   });
+}
+
+final class _DelayedStopP2pGateway implements P2pSyncGateway {
+  _DelayedStopP2pGateway({this.stopGate});
+
+  Completer<void>? stopGate;
+  bool isAdvertising = false;
+
+  @override
+  Future<Result<void, P2pSyncFailure>> startHostAdvertising({
+    required String roomCode,
+    required String encodedPayload,
+  }) async {
+    isAdvertising = true;
+    return const Ok(null);
+  }
+
+  @override
+  Future<void> stopHostAdvertising() async {
+    final gate = stopGate;
+    if (gate != null && !gate.isCompleted) {
+      await gate.future;
+    }
+    isAdvertising = false;
+  }
+
+  @override
+  Future<Result<BleConnectResult, P2pSyncFailure>> connectAndSampleBle({
+    required String roomCode,
+    required int Function() readMonoMs,
+  }) async {
+    return const Err(P2pBleUnavailable());
+  }
+
+  @override
+  void dispose() {
+    isAdvertising = false;
+  }
 }

@@ -1,3 +1,4 @@
+import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:led_banner_studio/features/crowd_sync/domain/crowd_sync_codec.dart';
@@ -141,6 +142,77 @@ void main() {
             .painter!;
 
         expect(painterB.shouldRepaint(painterA2), isTrue);
+      },
+    );
+
+    testWidgets(
+      'handles empty, oversized (>3000 bytes), and non-finite size payloads gracefully without throwing',
+      (tester) async {
+        // Empty payload renders placeholder without throwing
+        await tester.pumpWidget(
+          const MaterialApp(
+            home: Scaffold(
+              body: DynamicQrCard(
+                data: '   ',
+                size: double.nan,
+                semanticLabel: 'Empty QR placeholder',
+              ),
+            ),
+          ),
+        );
+        expect(find.byType(DynamicQrCard), findsOneWidget);
+        expect(
+          find.descendant(
+            of: find.byType(DynamicQrCard),
+            matching: find.byType(DecoratedBox),
+          ),
+          findsOneWidget,
+        );
+        expect(
+          find.descendant(
+            of: find.byType(DynamicQrCard),
+            matching: find.byIcon(CupertinoIcons.qrcode),
+          ),
+          findsOneWidget,
+        );
+        expect(tester.takeException(), isNull);
+        expect(
+          tester.getSemantics(find.byType(DynamicQrCard)).label,
+          'Empty QR placeholder',
+        );
+
+        // Oversized (>3000 bytes) payload catches InputTooLongException and renders placeholder
+        final oversized = 'X' * 3500;
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: DynamicQrCard(
+                data: oversized,
+                semanticLabel: 'Oversized QR placeholder',
+              ),
+            ),
+          ),
+        );
+        expect(find.byType(DynamicQrCard), findsOneWidget);
+        expect(
+          find.descendant(
+            of: find.byType(DynamicQrCard),
+            matching: find.byType(DecoratedBox),
+          ),
+          findsOneWidget,
+        );
+        expect(
+          find.descendant(
+            of: find.byType(DynamicQrCard),
+            matching: find.byIcon(CupertinoIcons.qrcode),
+          ),
+          findsOneWidget,
+        );
+        expect(tester.takeException(), isNull);
+        expect(
+          tester.getSemantics(find.byType(DynamicQrCard)).label,
+          'Oversized QR placeholder',
+        );
       },
     );
   });

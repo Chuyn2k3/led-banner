@@ -1,6 +1,6 @@
 import 'dart:math' as math;
 
-import 'package:flutter/widgets.dart';
+import 'package:flutter/cupertino.dart';
 import 'package:led_banner_studio/theme/studio_tokens.dart';
 import 'package:qr/qr.dart';
 
@@ -19,11 +19,8 @@ final class DynamicQrCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final qrCode = QrCode.fromData(
-      data: data,
-      errorCorrectLevel: QrErrorCorrectLevel.L,
-    );
-    final qrImage = QrImage(qrCode);
+    final safeSize = size.isFinite && size > 0 ? size : 180.0;
+    final qrImage = _buildQrImageOrNull(data);
 
     return Semantics(
       image: true,
@@ -31,17 +28,47 @@ final class DynamicQrCard extends StatelessWidget {
       child: ExcludeSemantics(
         child: RepaintBoundary(
           child: SizedBox.square(
-            dimension: size,
-            child: CustomPaint(
-              painter: _QrMatrixPainter(
-                data: data,
-                qrImage: qrImage,
-              ),
-            ),
+            dimension: safeSize,
+            child: qrImage == null
+                ? DecoratedBox(
+                    decoration: BoxDecoration(
+                      color: StudioTokens.surfaceControl,
+                      border: Border.all(color: StudioTokens.borderHairline),
+                      borderRadius: StudioTokens.radiusMd,
+                    ),
+                    child: Center(
+                      child: Icon(
+                        CupertinoIcons.qrcode,
+                        color: StudioTokens.textSecondary,
+                        size: safeSize * 0.4,
+                      ),
+                    ),
+                  )
+                : CustomPaint(
+                    painter: _QrMatrixPainter(
+                      data: data,
+                      qrImage: qrImage,
+                    ),
+                  ),
           ),
         ),
       ),
     );
+  }
+
+  static QrImage? _buildQrImageOrNull(String rawData) {
+    if (rawData.trim().isEmpty) {
+      return null;
+    }
+    try {
+      final qrCode = QrCode.fromData(
+        data: rawData,
+        errorCorrectLevel: QrErrorCorrectLevel.L,
+      );
+      return QrImage(qrCode);
+    } on InputTooLongException {
+      return null;
+    }
   }
 }
 
