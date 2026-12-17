@@ -1,6 +1,7 @@
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:led_banner_studio/features/crowd_sync/presentation/widgets/crowd_sync_panel.dart';
 import 'package:led_banner_studio/features/led_engine/domain/banner_config.dart';
 import 'package:led_banner_studio/features/led_engine/domain/smart_distance_calculator.dart';
 import 'package:led_banner_studio/features/led_engine/presentation/banner_session_notifier.dart';
@@ -13,10 +14,12 @@ enum StudioDrawerTab { surface, cueList, sync }
 class StudioControlCard extends ConsumerStatefulWidget {
   const StudioControlCard({
     required this.onCueSelected,
+    this.onStartSyncedDisplay,
     super.key,
   });
 
   final ValueChanged<String> onCueSelected;
+  final VoidCallback? onStartSyncedDisplay;
 
   @override
   ConsumerState<StudioControlCard> createState() => _StudioControlCardState();
@@ -64,9 +67,8 @@ class _StudioControlCardState extends ConsumerState<StudioControlCard> {
                   config: config,
                   onCueSelected: widget.onCueSelected,
                 ),
-              StudioDrawerTab.sync => Text(
-                  l10n.syncPhaseTwoNotice,
-                  style: TextStyle(color: theme.textSecondary, fontSize: 13),
+              StudioDrawerTab.sync => CrowdSyncPanel(
+                  onStartSyncedDisplay: widget.onStartSyncedDisplay ?? () {},
                 ),
             },
           ],

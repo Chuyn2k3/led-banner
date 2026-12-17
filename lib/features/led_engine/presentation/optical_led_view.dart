@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:led_banner_studio/features/led_engine/domain/banner_config.dart';
 import 'package:led_banner_studio/features/led_engine/domain/smart_distance_calculator.dart';
+import 'package:led_banner_studio/features/led_engine/domain/synced_scroll_math.dart';
 import 'package:led_banner_studio/features/led_engine/presentation/optical_led_painter.dart';
 import 'package:led_banner_studio/features/led_engine/rendering/glyph_matrix_rasterizer.dart';
 import 'package:led_banner_studio/features/led_engine/rendering/shader_bundle.dart';
@@ -15,12 +16,14 @@ class OpticalLedView extends StatefulWidget {
     required this.config,
     this.shaderBundle,
     this.beatLevel = 0.0,
+    this.syncTiming,
     super.key,
   });
 
   final BannerConfig config;
   final ShaderBundle? shaderBundle;
   final double beatLevel;
+  final SyncScrollTiming? syncTiming;
 
   @override
   State<OpticalLedView> createState() => _OpticalLedViewState();
@@ -35,6 +38,7 @@ class _OpticalLedViewState extends State<OpticalLedView>
   double _scrollDp = 0;
   double _cycleDp = 0;
   int _rasterEpoch = 0;
+  int _syncTick = 0;
 
   @override
   void initState() {
@@ -128,9 +132,13 @@ class _OpticalLedViewState extends State<OpticalLedView>
     }
     final metrics = SmartDistanceCalculator.resolve(widget.config);
     setState(() {
-      _scrollDp += metrics.velocityDpPerSec * dtSec;
-      if (_cycleDp > 0 && _scrollDp >= _cycleDp) {
-        _scrollDp %= _cycleDp;
+      if (widget.syncTiming != null) {
+        _syncTick = (_syncTick + 1) & 0x3FFFFFFF;
+      } else {
+        _scrollDp += metrics.velocityDpPerSec * dtSec;
+        if (_cycleDp > 0 && _scrollDp >= _cycleDp) {
+          _scrollDp %= _cycleDp;
+        }
       }
     });
   }
@@ -168,14 +176,10 @@ class _OpticalLedViewState extends State<OpticalLedView>
             };
             _cycleDp = cellDp > 0 && repeatCells > 0 ? repeatCells * cellDp : 0;
 
-            final deltaCells = cellDp > 0 ? _scrollDp / cellDp : 0.0;
-            final (cellX, cellY) = switch (widget.config.scrollDirection) {
-              ScrollDirection.left => (deltaCells, 0.0),
-              ScrollDirection.right => (-deltaCells, 0.0),
-              ScrollDirection.up => (0.0, deltaCells),
-              ScrollDirection.down => (0.0, -deltaCells),
-              ScrollDirection.staticCenter => (0.0, 0.0),
-            };
+            final (cellX, cellY) = _resolveScrollCells(
+              cellDp: cellDp,
+              metrics: metrics,
+            );
 
             final scene = OpticalLedScene(
               surfaceType: widget.config.surfaceType,
@@ -206,5 +210,33 @@ class _OpticalLedViewState extends State<OpticalLedView>
         ),
       ),
     );
+  }
+
+  (double, double) _resolveScrollCells({
+    required double cellDp,
+    required ResolvedMatrixMetrics metrics,
+  }) {
+    final timing = widget.syncTiming;
+    if (timing != null) {
+      final offset = SyncedScrollMath.computeLocalScrollOffset(
+        timing: timing,
+        direction: widget.config.scrollDirection,
+        velocityCellsPerSec: cellDp > 0 ? metrics.velocityDpPerSec / cellDp : 0,
+        repeatWidthCells:
+            (_glyphStrip?.widthCells ?? metrics.matrixRows * 2).toDouble(),
+        repeatHeightCells:
+            (_glyphStrip?.heightCells ?? metrics.matrixRows).toDouble(),
+        matrixRows: metrics.matrixRows,
+      );
+      return (offset.cellX, offset.cellY);
+    }
+    final deltaCells = cellDp > 0 ? _scrollDp / cellDp : 0.0;
+    return switch (widget.config.scrollDirection) {
+      ScrollDirection.left => (deltaCells, 0.0),
+      ScrollDirection.right => (-deltaCells, 0.0),
+      ScrollDirection.up => (0.0, deltaCells),
+      ScrollDirection.down => (0.0, -deltaCells),
+      ScrollDirection.staticCenter => (0.0, 0.0),
+    };
   }
 }

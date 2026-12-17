@@ -2,12 +2,21 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:led_banner_studio/app.dart';
+import 'package:led_banner_studio/core/result/result.dart';
+import 'package:led_banner_studio/features/beat_reactive/presentation/beat_reactive_notifier.dart';
+import 'package:led_banner_studio/features/beat_reactive/presentation/widgets/beat_fallback_bar.dart';
+import 'package:led_banner_studio/features/crowd_sync/domain/crowd_sync_models.dart';
+import 'package:led_banner_studio/features/crowd_sync/presentation/crowd_sync_notifier.dart';
+import 'package:led_banner_studio/features/crowd_sync/presentation/widgets/crowd_sync_panel.dart';
+import 'package:led_banner_studio/features/crowd_sync/presentation/widgets/qr_matrix_painter.dart';
 import 'package:led_banner_studio/features/led_engine/domain/banner_config.dart';
 import 'package:led_banner_studio/features/led_engine/presentation/banner_session_notifier.dart';
 import 'package:led_banner_studio/features/stage_player/presentation/stage_player_screen.dart';
 import 'package:led_banner_studio/features/studio/presentation/studio_screen.dart';
+import 'package:led_banner_studio/services/audio/audio_beat_gateway.dart';
 import 'package:led_banner_studio/services/display/display_hardware_gateway.dart';
 import 'package:led_banner_studio/services/input/hardware_input_gateway.dart';
+import 'package:led_banner_studio/services/sync/p2p_sync_gateway.dart';
 
 Future<void> _pumpStudioAtSize(
   WidgetTester tester, {
@@ -23,13 +32,19 @@ Future<void> _pumpStudioAtSize(
 
   final fakeDisplay = FakeDisplayHardwareGateway();
   final fakeInput = FakeHardwareInputGateway();
+  final fakeAudio = FakeAudioBeatGateway();
+  final fakeP2p = FakeP2pSyncGateway();
   addTearDown(fakeInput.dispose);
+  addTearDown(fakeAudio.dispose);
+  addTearDown(fakeP2p.dispose);
 
   await tester.pumpWidget(
     ProviderScope(
       overrides: [
         displayHardwareGatewayProvider.overrideWithValue(fakeDisplay),
         hardwareInputGatewayProvider.overrideWithValue(fakeInput),
+        audioBeatGatewayProvider.overrideWithValue(fakeAudio),
+        p2pSyncGatewayProvider.overrideWithValue(fakeP2p),
       ],
       child: MediaQuery(
         data: MediaQueryData.fromView(tester.view).copyWith(
@@ -68,12 +83,18 @@ void main() {
       (tester) async {
         final fakeDisplay = FakeDisplayHardwareGateway();
         final fakeInput = FakeHardwareInputGateway();
+        final fakeAudio = FakeAudioBeatGateway();
+        final fakeP2p = FakeP2pSyncGateway();
         addTearDown(fakeInput.dispose);
+        addTearDown(fakeAudio.dispose);
+        addTearDown(fakeP2p.dispose);
 
         final container = ProviderContainer(
           overrides: [
             displayHardwareGatewayProvider.overrideWithValue(fakeDisplay),
             hardwareInputGatewayProvider.overrideWithValue(fakeInput),
+            audioBeatGatewayProvider.overrideWithValue(fakeAudio),
+            p2pSyncGatewayProvider.overrideWithValue(fakeP2p),
           ],
         );
         addTearDown(container.dispose);
@@ -120,12 +141,18 @@ void main() {
       (tester) async {
         final fakeDisplay = FakeDisplayHardwareGateway();
         final fakeInput = FakeHardwareInputGateway();
+        final fakeAudio = FakeAudioBeatGateway();
+        final fakeP2p = FakeP2pSyncGateway();
         addTearDown(fakeInput.dispose);
+        addTearDown(fakeAudio.dispose);
+        addTearDown(fakeP2p.dispose);
 
         final container = ProviderContainer(
           overrides: [
             displayHardwareGatewayProvider.overrideWithValue(fakeDisplay),
             hardwareInputGatewayProvider.overrideWithValue(fakeInput),
+            audioBeatGatewayProvider.overrideWithValue(fakeAudio),
+            p2pSyncGatewayProvider.overrideWithValue(fakeP2p),
           ],
         );
         addTearDown(container.dispose);
@@ -183,6 +210,182 @@ void main() {
         );
 
         await tester.pumpWidget(const SizedBox.shrink());
+      },
+    );
+
+    testWidgets(
+      'toggling Beat on denied mic shows BeatFallbackBar and records tap tempo',
+      (tester) async {
+        final fakeDisplay = FakeDisplayHardwareGateway();
+        final fakeInput = FakeHardwareInputGateway();
+        final fakeAudio = FakeAudioBeatGateway(
+          startOutcome: const Err(MicPermissionDenied()),
+        );
+        final fakeP2p = FakeP2pSyncGateway();
+        addTearDown(fakeInput.dispose);
+        addTearDown(fakeAudio.dispose);
+        addTearDown(fakeP2p.dispose);
+
+        final container = ProviderContainer(
+          overrides: [
+            displayHardwareGatewayProvider.overrideWithValue(fakeDisplay),
+            hardwareInputGatewayProvider.overrideWithValue(fakeInput),
+            audioBeatGatewayProvider.overrideWithValue(fakeAudio),
+            p2pSyncGatewayProvider.overrideWithValue(fakeP2p),
+          ],
+        );
+        addTearDown(container.dispose);
+
+        await tester.pumpWidget(
+          UncontrolledProviderScope(
+            container: container,
+            child: const LedStudioApp(),
+          ),
+        );
+        await tester.pump();
+
+        expect(find.byType(BeatFallbackBar), findsNothing);
+
+        await tester.tap(find.text('Beat'));
+        await tester.pump();
+
+        expect(find.byType(BeatFallbackBar), findsOneWidget);
+        expect(find.text('120 BPM'), findsOneWidget);
+        expect(
+          container.read(beatReactiveProvider).mode,
+          BeatMode.tapTempoFallback,
+        );
+
+        await tester.ensureVisible(find.text('Tap'));
+        await tester.tap(find.text('Tap'));
+        await tester.pump();
+        expect(container.read(beatReactiveProvider).beatLevel, 1.0);
+
+        await tester.ensureVisible(find.text('Beat'));
+        await tester.tap(find.text('Beat'));
+        await tester.pump();
+        expect(find.byType(BeatFallbackBar), findsNothing);
+        expect(
+          container.read(beatReactiveProvider).mode,
+          BeatMode.inactive,
+        );
+
+        await tester.pumpWidget(const SizedBox.shrink());
+        container.dispose();
+      },
+    );
+
+    testWidgets(
+      'Sync tab hosts CrowdSyncPanel and opens StagePlayerScreen on Start Synced Display',
+      (tester) async {
+        final fakeDisplay = FakeDisplayHardwareGateway();
+        final fakeInput = FakeHardwareInputGateway();
+        final fakeAudio = FakeAudioBeatGateway();
+        final fakeP2p = FakeP2pSyncGateway();
+        addTearDown(fakeInput.dispose);
+        addTearDown(fakeAudio.dispose);
+        addTearDown(fakeP2p.dispose);
+
+        final container = ProviderContainer(
+          overrides: [
+            displayHardwareGatewayProvider.overrideWithValue(fakeDisplay),
+            hardwareInputGatewayProvider.overrideWithValue(fakeInput),
+            audioBeatGatewayProvider.overrideWithValue(fakeAudio),
+            p2pSyncGatewayProvider.overrideWithValue(fakeP2p),
+          ],
+        );
+
+        await tester.pumpWidget(
+          UncontrolledProviderScope(
+            container: container,
+            child: const LedStudioApp(),
+          ),
+        );
+        await tester.pump();
+
+        await tester.ensureVisible(find.text('Sync'));
+        await tester.tap(find.text('Sync'));
+        await tester.pump();
+        expect(find.byType(CrowdSyncPanel), findsOneWidget);
+
+        await tester.ensureVisible(find.text('Start Sync'));
+        await tester.tap(find.text('Start Sync'));
+        await tester.pump();
+
+        expect(
+          container.read(crowdSyncProvider).role,
+          CrowdSyncRole.host,
+        );
+        expect(find.byType(DynamicQrCard), findsOneWidget);
+        expect(find.text('BLE Ready'), findsOneWidget);
+
+        await tester.ensureVisible(find.text('Start Synced Display'));
+        await tester.tap(find.text('Start Synced Display'));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 250));
+
+        expect(find.byType(StagePlayerScreen), findsOneWidget);
+        expect(find.text('Slot 1/3'), findsOneWidget);
+
+        await tester.pumpWidget(const SizedBox.shrink());
+        container.dispose();
+      },
+    );
+
+    testWidgets(
+      'BeatFallbackBar and CrowdSyncPanel Join view fit at 320x568 without overflow',
+      (tester) async {
+        tester.view.devicePixelRatio = 2.0;
+        tester.view.physicalSize = const Size(320, 568) * 2.0;
+        addTearDown(() {
+          tester.view.resetPhysicalSize();
+          tester.view.resetDevicePixelRatio();
+        });
+
+        final fakeDisplay = FakeDisplayHardwareGateway();
+        final fakeInput = FakeHardwareInputGateway();
+        final fakeAudio = FakeAudioBeatGateway(
+          startOutcome: const Err(MicPermissionDenied()),
+        );
+        final fakeP2p = FakeP2pSyncGateway();
+        addTearDown(fakeInput.dispose);
+        addTearDown(fakeAudio.dispose);
+        addTearDown(fakeP2p.dispose);
+
+        final container = ProviderContainer(
+          overrides: [
+            displayHardwareGatewayProvider.overrideWithValue(fakeDisplay),
+            hardwareInputGatewayProvider.overrideWithValue(fakeInput),
+            audioBeatGatewayProvider.overrideWithValue(fakeAudio),
+            p2pSyncGatewayProvider.overrideWithValue(fakeP2p),
+          ],
+        );
+
+        await tester.pumpWidget(
+          UncontrolledProviderScope(
+            container: container,
+            child: const LedStudioApp(),
+          ),
+        );
+        await tester.pump();
+
+        await tester.ensureVisible(find.text('Beat'));
+        await tester.tap(find.text('Beat'));
+        await tester.pump();
+        expect(find.byType(BeatFallbackBar), findsOneWidget);
+
+        await tester.ensureVisible(find.text('Sync'));
+        await tester.tap(find.text('Sync'));
+        await tester.pump();
+        await tester.ensureVisible(find.text('Join'));
+        await tester.tap(find.text('Join'));
+        await tester.pump();
+
+        expect(find.text('Join BLE'), findsOneWidget);
+        expect(find.text('Scan Host QR'), findsOneWidget);
+
+        await tester.pumpWidget(const SizedBox.shrink());
+        container.dispose();
       },
     );
   });

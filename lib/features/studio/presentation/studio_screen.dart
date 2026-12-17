@@ -1,8 +1,14 @@
+import 'dart:async';
+
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:led_banner_studio/features/beat_reactive/presentation/beat_reactive_notifier.dart';
+import 'package:led_banner_studio/features/beat_reactive/presentation/widgets/beat_fallback_bar.dart';
+import 'package:led_banner_studio/features/crowd_sync/presentation/crowd_sync_notifier.dart';
 import 'package:led_banner_studio/features/led_engine/domain/banner_config.dart';
+import 'package:led_banner_studio/features/led_engine/domain/synced_scroll_math.dart';
 import 'package:led_banner_studio/features/led_engine/presentation/banner_session_notifier.dart';
 import 'package:led_banner_studio/features/led_engine/presentation/optical_led_view.dart';
 import 'package:led_banner_studio/features/led_engine/rendering/shader_bundle.dart';
@@ -19,19 +25,38 @@ class StudioScreen extends ConsumerStatefulWidget {
   ConsumerState<StudioScreen> createState() => _StudioScreenState();
 }
 
-class _StudioScreenState extends ConsumerState<StudioScreen> {
+class _StudioScreenState extends ConsumerState<StudioScreen>
+    with WidgetsBindingObserver {
   late final TextEditingController _textController;
+  late final BeatReactiveNotifier _beatNotifier;
+  late final CrowdSyncNotifier _syncNotifier;
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _beatNotifier = ref.read(beatReactiveProvider.notifier);
+    _syncNotifier = ref.read(crowdSyncProvider.notifier);
     _textController = TextEditingController(
       text: ref.read(bannerSessionProvider).activeText,
     );
   }
 
   @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.inactive ||
+        state == AppLifecycleState.paused) {
+      unawaited(_beatNotifier.pauseForLifecycle());
+      unawaited(_syncNotifier.pauseForLifecycle());
+    } else if (state == AppLifecycleState.resumed) {
+      unawaited(_beatNotifier.resumeFromLifecycle());
+      unawaited(_syncNotifier.resumeFromLifecycle());
+    }
+  }
+
+  @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _textController.dispose();
     super.dispose();
   }
@@ -53,8 +78,12 @@ class _StudioScreenState extends ConsumerState<StudioScreen> {
   Widget build(BuildContext context) {
     final theme = StudioThemeExtension.of(context);
     final config = ref.watch(bannerSessionProvider);
+    final beatState = ref.watch(beatReactiveProvider);
+    final syncState = ref.watch(crowdSyncProvider);
     final shaders = ref.watch(shaderBundleProvider);
     final notifier = ref.read(bannerSessionProvider.notifier);
+    final syncTiming =
+        syncState.isCalibrated ? _syncNotifier.buildTimingForPlayback() : null;
 
     ref.listen<String>(
       bannerSessionProvider.select((c) => c.activeText),
@@ -77,7 +106,13 @@ class _StudioScreenState extends ConsumerState<StudioScreen> {
                     totalCues: config.cues.length,
                   ),
                   const SizedBox(height: StudioTokens.spaceMd),
-                  _StudioPreviewCard(config: config, shaders: shaders),
+                  _StudioPreviewCard(
+                    config: config,
+                    shaders: shaders,
+                    beatLevel:
+                        config.isBeatReactive ? beatState.beatLevel : 0.0,
+                    syncTiming: syncTiming,
+                  ),
                   const SizedBox(height: StudioTokens.spaceMd),
                   _MessageComposerBar(
                     controller: _textController,
@@ -94,11 +129,27 @@ class _StudioScreenState extends ConsumerState<StudioScreen> {
                     isBeatActive: config.isBeatReactive,
                     isMirrorActive: config.isMirrored,
                     onCycleDistance: notifier.cycleDistancePreset,
-                    onToggleBeat: notifier.toggleBeatReactive,
+                    onToggleBeat: () {
+                      notifier.toggleBeatReactive();
+                      unawaited(
+                        _beatNotifier.setEnabled(!config.isBeatReactive),
+                      );
+                    },
                     onToggleMirror: notifier.toggleMirror,
                   ),
+                  if (config.isBeatReactive &&
+                      beatState.mode == BeatMode.tapTempoFallback) ...[
+                    const SizedBox(height: StudioTokens.spaceSm),
+                    BeatFallbackBar(
+                      bpm: beatState.bpm,
+                      onTapTempo: _beatNotifier.recordTapTempo,
+                    ),
+                  ],
                   const SizedBox(height: StudioTokens.spaceMd),
-                  StudioControlCard(onCueSelected: _syncTextController),
+                  StudioControlCard(
+                    onCueSelected: _syncTextController,
+                    onStartSyncedDisplay: _openStage,
+                  ),
                 ],
               ),
             ),
@@ -210,10 +261,14 @@ class _StudioPreviewCard extends StatelessWidget {
   const _StudioPreviewCard({
     required this.config,
     required this.shaders,
+    required this.beatLevel,
+    this.syncTiming,
   });
 
   final BannerConfig config;
   final ShaderBundle? shaders;
+  final double beatLevel;
+  final SyncScrollTiming? syncTiming;
 
   @override
   Widget build(BuildContext context) {
@@ -232,6 +287,8 @@ class _StudioPreviewCard extends StatelessWidget {
           child: OpticalLedView(
             config: config,
             shaderBundle: shaders,
+            beatLevel: beatLevel,
+            syncTiming: syncTiming,
           ),
         ),
       ),

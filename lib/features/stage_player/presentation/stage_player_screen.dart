@@ -3,6 +3,9 @@ import 'dart:async';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:led_banner_studio/features/beat_reactive/presentation/beat_reactive_notifier.dart';
+import 'package:led_banner_studio/features/crowd_sync/domain/crowd_sync_models.dart';
+import 'package:led_banner_studio/features/crowd_sync/presentation/crowd_sync_notifier.dart';
 import 'package:led_banner_studio/features/led_engine/presentation/banner_session_notifier.dart';
 import 'package:led_banner_studio/features/led_engine/presentation/optical_led_view.dart';
 import 'package:led_banner_studio/features/led_engine/rendering/shader_bundle.dart';
@@ -23,6 +26,8 @@ class _StagePlayerScreenState extends ConsumerState<StagePlayerScreen>
     with WidgetsBindingObserver {
   late final DisplayHardwareGateway _displayGateway;
   late final StagePlayerNotifier _stagePlayerNotifier;
+  late final BeatReactiveNotifier _beatNotifier;
+  late final CrowdSyncNotifier _syncNotifier;
 
   @override
   void initState() {
@@ -30,6 +35,8 @@ class _StagePlayerScreenState extends ConsumerState<StagePlayerScreen>
     WidgetsBinding.instance.addObserver(this);
     _displayGateway = ref.read(displayHardwareGatewayProvider);
     _stagePlayerNotifier = ref.read(stagePlayerProvider.notifier);
+    _beatNotifier = ref.read(beatReactiveProvider.notifier);
+    _syncNotifier = ref.read(crowdSyncProvider.notifier);
     unawaited(_displayGateway.enterStageFullscreen());
   }
 
@@ -38,8 +45,12 @@ class _StagePlayerScreenState extends ConsumerState<StagePlayerScreen>
     if (state == AppLifecycleState.inactive ||
         state == AppLifecycleState.paused) {
       unawaited(_displayGateway.restoreNormalDisplay());
+      unawaited(_beatNotifier.pauseForLifecycle());
+      unawaited(_syncNotifier.pauseForLifecycle());
     } else if (state == AppLifecycleState.resumed) {
       unawaited(_displayGateway.enterStageFullscreen());
+      unawaited(_beatNotifier.resumeFromLifecycle());
+      unawaited(_syncNotifier.resumeFromLifecycle());
     }
   }
 
@@ -57,7 +68,15 @@ class _StagePlayerScreenState extends ConsumerState<StagePlayerScreen>
     final l10n = AppLocalizations.of(context);
     final config = ref.watch(bannerSessionProvider);
     final lockState = ref.watch(stagePlayerProvider);
+    final beatState = ref.watch(beatReactiveProvider);
+    final syncState = ref.watch(crowdSyncProvider);
     final shaders = ref.watch(shaderBundleProvider);
+    final syncTiming =
+        syncState.isCalibrated ? _syncNotifier.buildTimingForPlayback() : null;
+    final syncBadgeLabel =
+        syncState.role != CrowdSyncRole.idle && syncState.isCalibrated
+            ? l10n.syncSlotBadge(syncState.slotIndex + 1, syncState.totalSlots)
+            : null;
 
     return PopScope(
       canPop: !lockState.isLocked,
@@ -89,11 +108,14 @@ class _StagePlayerScreenState extends ConsumerState<StagePlayerScreen>
               OpticalLedView(
                 config: config,
                 shaderBundle: shaders,
+                beatLevel: config.isBeatReactive ? beatState.beatLevel : 0.0,
+                syncTiming: syncTiming,
               ),
               if (!lockState.isLocked)
                 _UnlockedStageHud(
                   currentCue: config.activeCueIndex + 1,
                   totalCues: config.cues.length,
+                  syncBadgeLabel: syncBadgeLabel,
                   onPrevious: () {
                     ref.read(bannerSessionProvider.notifier).previousCue();
                     ref
@@ -112,21 +134,34 @@ class _StagePlayerScreenState extends ConsumerState<StagePlayerScreen>
                 ),
               if (lockState.isLocked &&
                   (lockState.showHint || lockState.holdProgress > 0))
-                Align(
-                  alignment: AlignmentDirectional.bottomEnd,
-                  child: Padding(
-                    padding: const EdgeInsetsDirectional.all(
-                      StudioTokens.spaceLg,
-                    ),
-                    child: _HoldUnlockPill(
-                      label: l10n.holdToUnlockHint,
-                      progress: lockState.holdProgress,
-                    ),
-                  ),
+                _LockedUnlockOverlay(
+                  label: l10n.holdToUnlockHint,
+                  progress: lockState.holdProgress,
                 ),
             ],
           ),
         ),
+      ),
+    );
+  }
+}
+
+class _LockedUnlockOverlay extends StatelessWidget {
+  const _LockedUnlockOverlay({
+    required this.label,
+    required this.progress,
+  });
+
+  final String label;
+  final double progress;
+
+  @override
+  Widget build(BuildContext context) {
+    return Align(
+      alignment: AlignmentDirectional.bottomEnd,
+      child: Padding(
+        padding: const EdgeInsetsDirectional.all(StudioTokens.spaceLg),
+        child: _HoldUnlockPill(label: label, progress: progress),
       ),
     );
   }
@@ -140,10 +175,12 @@ class _UnlockedStageHud extends StatelessWidget {
     required this.onNext,
     required this.onLockNow,
     required this.onExit,
+    this.syncBadgeLabel,
   });
 
   final int currentCue;
   final int totalCues;
+  final String? syncBadgeLabel;
   final VoidCallback onPrevious;
   final VoidCallback onNext;
   final VoidCallback onLockNow;
@@ -151,7 +188,6 @@ class _UnlockedStageHud extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final theme = StudioThemeExtension.of(context);
     final l10n = AppLocalizations.of(context);
 
     return SafeArea(
@@ -163,30 +199,21 @@ class _UnlockedStageHud extends StatelessWidget {
             Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                if (totalCues > 1)
-                  DecoratedBox(
-                    decoration: BoxDecoration(
-                      color: theme.surfaceElevated,
-                      borderRadius: StudioTokens.radiusPill,
-                      border: Border.all(color: theme.borderHairline),
-                    ),
-                    child: Padding(
-                      padding: const EdgeInsetsDirectional.symmetric(
-                        horizontal: StudioTokens.spaceMd,
-                        vertical: StudioTokens.spaceXs,
-                      ),
-                      child: Text(
-                        l10n.cueIndexBadge(currentCue, totalCues),
-                        style: TextStyle(
-                          color: theme.textPrimary,
-                          fontSize: 13,
-                          fontFeatures: const [FontFeature.tabularFigures()],
+                Flexible(
+                  child: Wrap(
+                    spacing: StudioTokens.spaceXs,
+                    runSpacing: StudioTokens.spaceXs,
+                    children: [
+                      if (totalCues > 1)
+                        _HudStatusPill(
+                          label: l10n.cueIndexBadge(currentCue, totalCues),
                         ),
-                      ),
-                    ),
-                  )
-                else
-                  const SizedBox.shrink(),
+                      if (syncBadgeLabel != null)
+                        _HudStatusPill(label: syncBadgeLabel!),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: StudioTokens.spaceSm),
                 Row(
                   children: [
                     _HudButton(
@@ -222,6 +249,38 @@ class _UnlockedStageHud extends StatelessWidget {
                 ],
               ),
           ],
+        ),
+      ),
+    );
+  }
+}
+
+class _HudStatusPill extends StatelessWidget {
+  const _HudStatusPill({required this.label});
+
+  final String label;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = StudioThemeExtension.of(context);
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: theme.surfaceElevated,
+        borderRadius: StudioTokens.radiusPill,
+        border: Border.all(color: theme.borderHairline),
+      ),
+      child: Padding(
+        padding: const EdgeInsetsDirectional.symmetric(
+          horizontal: StudioTokens.spaceMd,
+          vertical: StudioTokens.spaceXs,
+        ),
+        child: Text(
+          label,
+          style: TextStyle(
+            color: theme.textPrimary,
+            fontSize: 13,
+            fontFeatures: const [FontFeature.tabularFigures()],
+          ),
         ),
       ),
     );
