@@ -61,9 +61,11 @@ final class SystemAudioBeatGateway implements AudioBeatGateway {
         if (event is Float64List) {
           return event;
         }
-        final raw = event! as List<Object?>;
+        if (event is! List<Object?>) {
+          return const <double>[];
+        }
         final samples = <double>[];
-        for (final item in raw) {
+        for (final item in event) {
           if (item is num) {
             samples.add(item.toDouble());
           }
