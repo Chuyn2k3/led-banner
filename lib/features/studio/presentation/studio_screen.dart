@@ -123,10 +123,15 @@ class _StudioHeader extends StatelessWidget {
     final theme = StudioThemeExtension.of(context);
     final l10n = AppLocalizations.of(context);
 
-    return Row(
-      children: [
-        Expanded(
-          child: Text(
+    return SizedBox(
+      width: double.infinity,
+      child: Wrap(
+        alignment: WrapAlignment.spaceBetween,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        spacing: StudioTokens.spaceSm,
+        runSpacing: StudioTokens.spaceXs,
+        children: [
+          Text(
             l10n.appTitle,
             style: TextStyle(
               color: theme.textPrimary,
@@ -135,31 +140,68 @@ class _StudioHeader extends StatelessWidget {
               letterSpacing: -0.4,
             ),
           ),
-        ),
-        if (totalCues > 1)
-          DecoratedBox(
-            decoration: BoxDecoration(
-              color: theme.surfaceElevated,
-              borderRadius: StudioTokens.radiusPill,
-              border: Border.all(color: theme.borderHairline),
-            ),
-            child: Padding(
-              padding: const EdgeInsetsDirectional.symmetric(
-                horizontal: StudioTokens.spaceMd,
-                vertical: StudioTokens.spaceXs,
-              ),
-              child: Text(
-                l10n.cueIndexBadge(currentCue, totalCues),
-                style: TextStyle(
-                  color: theme.textSecondary,
-                  fontSize: 12,
-                  fontWeight: FontWeight.w500,
-                  fontFeatures: const [FontFeature.tabularFigures()],
+          Wrap(
+            crossAxisAlignment: WrapCrossAlignment.center,
+            spacing: StudioTokens.spaceXs,
+            runSpacing: StudioTokens.spaceXs,
+            children: [
+              if (totalCues > 1)
+                _HeaderPill(
+                  label: l10n.cueIndexBadge(currentCue, totalCues),
+                  textColor: theme.textSecondary,
+                  borderColor: theme.borderHairline,
                 ),
+              _HeaderPill(
+                label: l10n.proBadge,
+                textColor: theme.textPrimary,
+                borderColor: theme.borderActive,
+                fontWeight: FontWeight.w700,
               ),
-            ),
+            ],
           ),
-      ],
+        ],
+      ),
+    );
+  }
+}
+
+class _HeaderPill extends StatelessWidget {
+  const _HeaderPill({
+    required this.label,
+    required this.textColor,
+    required this.borderColor,
+    this.fontWeight = FontWeight.w500,
+  });
+
+  final String label;
+  final Color textColor;
+  final Color borderColor;
+  final FontWeight fontWeight;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = StudioThemeExtension.of(context);
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: theme.surfaceElevated,
+        borderRadius: StudioTokens.radiusPill,
+        border: Border.all(color: borderColor),
+      ),
+      child: Padding(
+        padding: const EdgeInsetsDirectional.symmetric(
+          horizontal: StudioTokens.spaceMd,
+          vertical: StudioTokens.spaceXs,
+        ),
+        child: Text(
+          label,
+          style: TextStyle(
+            color: textColor,
+            fontSize: 12,
+            fontWeight: fontWeight,
+            fontFeatures: const [FontFeature.tabularFigures()],
+          ),
+        ),
+      ),
     );
   }
 }
@@ -186,7 +228,7 @@ class _StudioPreviewCard extends StatelessWidget {
       child: ClipRRect(
         borderRadius: StudioTokens.radiusLg,
         child: AspectRatio(
-          aspectRatio: 2,
+          aspectRatio: 16 / 9,
           child: OpticalLedView(
             config: config,
             shaderBundle: shaders,

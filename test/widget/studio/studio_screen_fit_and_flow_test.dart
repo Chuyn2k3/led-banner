@@ -55,6 +55,11 @@ void main() {
         await _pumpStudioAtSize(tester, logicalSize: size, textScale: scale);
         expect(tester.takeException(), isNull);
         expect(find.text('Display'), findsOneWidget);
+        expect(find.text('PRO'), findsWidgets);
+        final previewAspect = tester.widget<AspectRatio>(
+          find.byType(AspectRatio),
+        );
+        expect(previewAspect.aspectRatio, closeTo(16 / 9, 0.0001));
       });
     }
 
