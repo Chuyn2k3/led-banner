@@ -11,6 +11,7 @@ import 'package:led_banner_studio/features/led_engine/domain/banner_config.dart'
 import 'package:led_banner_studio/features/led_engine/domain/smart_distance_calculator.dart';
 import 'package:led_banner_studio/features/led_engine/presentation/banner_session_notifier.dart';
 import 'package:led_banner_studio/services/sync/p2p_sync_gateway.dart';
+import 'package:led_banner_studio/services/sync/qr_scanner_gateway.dart';
 import 'package:led_banner_studio/theme/studio_tokens.dart';
 
 void main() {
@@ -311,6 +312,7 @@ void main() {
         final container = ProviderContainer(
           overrides: [
             p2pSyncGatewayProvider.overrideWithValue(gateway),
+            qrScannerGatewayProvider.overrideWithValue(FakeQrScannerGateway()),
             monotonicClockMsProvider.overrideWithValue(() => monoMs),
           ],
         );
@@ -405,6 +407,7 @@ void main() {
         final container = ProviderContainer(
           overrides: [
             p2pSyncGatewayProvider.overrideWithValue(gateway),
+            qrScannerGatewayProvider.overrideWithValue(FakeQrScannerGateway()),
             monotonicClockMsProvider.overrideWithValue(() => monoMs),
           ],
         );
@@ -469,6 +472,7 @@ void main() {
         final container = ProviderContainer(
           overrides: [
             p2pSyncGatewayProvider.overrideWithValue(gateway),
+            qrScannerGatewayProvider.overrideWithValue(FakeQrScannerGateway()),
             monotonicClockMsProvider.overrideWithValue(() => monoMs),
           ],
         );
@@ -525,6 +529,7 @@ void main() {
         final container = ProviderContainer(
           overrides: [
             p2pSyncGatewayProvider.overrideWithValue(gateway),
+            qrScannerGatewayProvider.overrideWithValue(FakeQrScannerGateway()),
             monotonicClockMsProvider.overrideWithValue(() => monoMs),
           ],
         );
@@ -620,6 +625,7 @@ void main() {
         final container = ProviderContainer(
           overrides: [
             p2pSyncGatewayProvider.overrideWithValue(gateway),
+            qrScannerGatewayProvider.overrideWithValue(FakeQrScannerGateway()),
             monotonicClockMsProvider.overrideWithValue(() => monoMs),
           ],
         );
@@ -698,7 +704,10 @@ void main() {
       (tester) async {
         final gateway = FakeP2pSyncGateway();
         final container = ProviderContainer(
-          overrides: [p2pSyncGatewayProvider.overrideWithValue(gateway)],
+          overrides: [
+            p2pSyncGatewayProvider.overrideWithValue(gateway),
+            qrScannerGatewayProvider.overrideWithValue(FakeQrScannerGateway()),
+          ],
         );
 
         try {
@@ -744,6 +753,7 @@ void main() {
         final container = ProviderContainer(
           overrides: [
             p2pSyncGatewayProvider.overrideWithValue(gateway),
+            qrScannerGatewayProvider.overrideWithValue(FakeQrScannerGateway()),
             monotonicClockMsProvider.overrideWithValue(() => monoMs),
           ],
         );
@@ -828,6 +838,7 @@ void main() {
         final container = ProviderContainer(
           overrides: [
             p2pSyncGatewayProvider.overrideWithValue(gateway),
+            qrScannerGatewayProvider.overrideWithValue(FakeQrScannerGateway()),
             monotonicClockMsProvider.overrideWithValue(() => monoMs),
           ],
         );
@@ -896,6 +907,7 @@ void main() {
         final container = ProviderContainer(
           overrides: [
             p2pSyncGatewayProvider.overrideWithValue(gateway),
+            qrScannerGatewayProvider.overrideWithValue(FakeQrScannerGateway()),
             monotonicClockMsProvider.overrideWithValue(() => monoMs),
           ],
         );
@@ -934,6 +946,7 @@ void main() {
         final container = ProviderContainer(
           overrides: [
             p2pSyncGatewayProvider.overrideWithValue(gateway),
+            qrScannerGatewayProvider.overrideWithValue(FakeQrScannerGateway()),
             monotonicClockMsProvider.overrideWithValue(() => 1000),
           ],
         );
@@ -996,6 +1009,7 @@ void main() {
         final container = ProviderContainer(
           overrides: [
             p2pSyncGatewayProvider.overrideWithValue(gateway),
+            qrScannerGatewayProvider.overrideWithValue(FakeQrScannerGateway()),
             monotonicClockMsProvider.overrideWithValue(() => 1000),
           ],
         );
@@ -1041,6 +1055,7 @@ void main() {
         final container = ProviderContainer(
           overrides: [
             p2pSyncGatewayProvider.overrideWithValue(gateway),
+            qrScannerGatewayProvider.overrideWithValue(FakeQrScannerGateway()),
             monotonicClockMsProvider.overrideWithValue(() => monoMs),
           ],
         );
@@ -1115,6 +1130,7 @@ void main() {
         final container = ProviderContainer(
           overrides: [
             p2pSyncGatewayProvider.overrideWithValue(gateway),
+            qrScannerGatewayProvider.overrideWithValue(FakeQrScannerGateway()),
             monotonicClockMsProvider.overrideWithValue(() => 1000),
           ],
         );
@@ -1154,6 +1170,7 @@ void main() {
         final container = ProviderContainer(
           overrides: [
             p2pSyncGatewayProvider.overrideWithValue(gateway),
+            qrScannerGatewayProvider.overrideWithValue(FakeQrScannerGateway()),
             monotonicClockMsProvider.overrideWithValue(() => monoMs),
           ],
         );
@@ -1191,6 +1208,119 @@ void main() {
         } finally {
           container.dispose();
           gateway.dispose();
+        }
+      },
+    );
+
+    testWidgets(
+      'startCameraQrScan maps permission denied, unavailable fallback, and 3-frame calibration auto-stop',
+      (tester) async {
+        var monoMs = 1000;
+        final p2p = FakeP2pSyncGateway();
+        final qrScanner = FakeQrScannerGateway(
+          startOutcome: const Err(QrCameraPermissionDenied()),
+        );
+        final container = ProviderContainer(
+          overrides: [
+            p2pSyncGatewayProvider.overrideWithValue(p2p),
+            qrScannerGatewayProvider.overrideWithValue(qrScanner),
+            monotonicClockMsProvider.overrideWithValue(() => monoMs),
+          ],
+        );
+
+        try {
+          final notifier = container.read(crowdSyncProvider.notifier);
+
+          // Permission denied sets CameraPermissionDenied failure
+          expect(
+            await notifier.startCameraQrScan(),
+            const Err<bool, CrowdSyncFailure>(CameraPermissionDenied()),
+          );
+          expect(
+            container.read(crowdSyncProvider).failure,
+            const CameraPermissionDenied(),
+          );
+
+          // Camera unavailable clears failure and returns Ok(false) without flashing banner
+          qrScanner.startOutcome = const Err(QrCameraUnavailable());
+          expect(
+            await notifier.startCameraQrScan(),
+            const Ok<bool, CrowdSyncFailure>(false),
+          );
+          expect(container.read(crowdSyncProvider).failure, isNull);
+
+          // Camera available streams 3 frames, calibrates, and auto-stops scanner
+          qrScanner.startOutcome = null;
+          expect(
+            await notifier.startCameraQrScan(),
+            const Ok<bool, CrowdSyncFailure>(true),
+          );
+          expect(qrScanner.isScanning, isTrue);
+
+          for (var i = 0; i < 3; i++) {
+            monoMs = 1000 + (i * 100);
+            qrScanner.emitPayload(
+              CrowdSyncPayloadCodec.encode(
+                CrowdSyncQrFrame(
+                  protocolVersion: CrowdSyncQrFrame.currentVersion,
+                  roomCode: 'CAM1',
+                  text: 'LIVE CAM',
+                  totalSlots: 3,
+                  sessionStartHostMs: 5000,
+                  hostNowMs: 1500 + (i * 100),
+                  velocityDpPerSec: 220,
+                  matrixRows: 20,
+                  primaryColorArgb: StudioTokens.ledSwatches[0].value,
+                ),
+              ),
+            );
+            await tester.pump();
+          }
+
+          final calibrated = container.read(crowdSyncProvider);
+          expect(calibrated.role, CrowdSyncRole.joiner);
+          expect(calibrated.transport, CrowdSyncTransport.opticalQr);
+          expect(calibrated.isCalibrated, isTrue);
+          expect(calibrated.calibratedQrFrames, 3);
+          expect(qrScanner.isScanning, isFalse);
+          expect(qrScanner.stopCount, greaterThanOrEqualTo(1));
+        } finally {
+          container.dispose();
+          qrScanner.dispose();
+          p2p.dispose();
+        }
+      },
+    );
+
+    testWidgets(
+      'pauseForLifecycle stops active camera QR scan',
+      (tester) async {
+        final p2p = FakeP2pSyncGateway();
+        final qrScanner = FakeQrScannerGateway();
+        final container = ProviderContainer(
+          overrides: [
+            p2pSyncGatewayProvider.overrideWithValue(p2p),
+            qrScannerGatewayProvider.overrideWithValue(qrScanner),
+            monotonicClockMsProvider.overrideWithValue(() => 1000),
+          ],
+        );
+
+        try {
+          final notifier = container.read(crowdSyncProvider.notifier);
+          expect(
+            await notifier.startCameraQrScan(),
+            const Ok<bool, CrowdSyncFailure>(true),
+          );
+          expect(qrScanner.isScanning, isTrue);
+
+          final stopBeforePause = qrScanner.stopCount;
+          await notifier.pauseForLifecycle();
+          expect(qrScanner.isScanning, isFalse);
+          expect(qrScanner.stopCount, stopBeforePause + 1);
+        } finally {
+          container.dispose();
+          qrScanner.dispose();
+          p2p.dispose();
         }
       },
     );

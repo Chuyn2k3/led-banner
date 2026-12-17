@@ -19,6 +19,7 @@ import 'package:led_banner_studio/services/input/hardware_input_gateway.dart';
 import 'package:led_banner_studio/services/monetization/ad_gateway.dart';
 import 'package:led_banner_studio/services/monetization/iap_gateway.dart';
 import 'package:led_banner_studio/services/sync/p2p_sync_gateway.dart';
+import 'package:led_banner_studio/services/sync/qr_scanner_gateway.dart';
 
 Future<void> bootstrap() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -50,6 +51,7 @@ Future<void> bootstrap() async {
   final inputGateway = SystemHardwareInputGateway();
   final audioBeatGateway = SystemAudioBeatGateway();
   final p2pSyncGateway = SystemP2pSyncGateway();
+  final qrScannerGateway = SystemQrScannerGateway();
   // Align Dart's monotonic clock domain with the native BLE handler's boot
   // clock so BLE ping-pong timestamps and QR/playback timestamps are directly
   // comparable. Falls back to a pure app-lifetime Stopwatch when unavailable.
@@ -74,6 +76,7 @@ Future<void> bootstrap() async {
       hardwareInputGatewayProvider.overrideWithValue(inputGateway),
       audioBeatGatewayProvider.overrideWithValue(audioBeatGateway),
       p2pSyncGatewayProvider.overrideWithValue(p2pSyncGateway),
+      qrScannerGatewayProvider.overrideWithValue(qrScannerGateway),
       iapGatewayProvider.overrideWithValue(iapGateway),
       adGatewayProvider.overrideWithValue(adGateway),
       videoExportGatewayProvider.overrideWithValue(videoExportGateway),

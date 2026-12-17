@@ -23,6 +23,7 @@ import 'package:led_banner_studio/services/input/hardware_input_gateway.dart';
 import 'package:led_banner_studio/services/monetization/ad_gateway.dart';
 import 'package:led_banner_studio/services/monetization/iap_gateway.dart';
 import 'package:led_banner_studio/services/sync/p2p_sync_gateway.dart';
+import 'package:led_banner_studio/services/sync/qr_scanner_gateway.dart';
 import 'package:led_banner_studio/theme/studio_theme_extension.dart';
 
 ProviderContainer _createStageContainer(
@@ -38,6 +39,7 @@ ProviderContainer _createStageContainer(
   final presetRepo = PresetRepository(db, clock);
   final entitlementRepo = EntitlementRepository(db, clock);
   final fakeIap = FakeIapGateway();
+  final fakeQrScanner = FakeQrScannerGateway();
   final fakeAds = FakeAdGateway();
   final fakeExport = FakeVideoExportGateway();
 
@@ -45,6 +47,7 @@ ProviderContainer _createStageContainer(
   addTearDown(fakeInput.dispose);
   addTearDown(fakeAudio.dispose);
   addTearDown(fakeP2p.dispose);
+  addTearDown(fakeQrScanner.dispose);
   addTearDown(fakeIap.dispose);
   addTearDown(fakeAds.dispose);
   addTearDown(fakeExport.dispose);
@@ -58,6 +61,7 @@ ProviderContainer _createStageContainer(
       hardwareInputGatewayProvider.overrideWithValue(fakeInput),
       audioBeatGatewayProvider.overrideWithValue(fakeAudio),
       p2pSyncGatewayProvider.overrideWithValue(fakeP2p),
+      qrScannerGatewayProvider.overrideWithValue(fakeQrScanner),
       iapGatewayProvider.overrideWithValue(fakeIap),
       adGatewayProvider.overrideWithValue(fakeAds),
       videoExportGatewayProvider.overrideWithValue(fakeExport),

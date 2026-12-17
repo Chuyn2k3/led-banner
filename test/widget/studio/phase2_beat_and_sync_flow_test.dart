@@ -28,6 +28,7 @@ import 'package:led_banner_studio/services/input/hardware_input_gateway.dart';
 import 'package:led_banner_studio/services/monetization/ad_gateway.dart';
 import 'package:led_banner_studio/services/monetization/iap_gateway.dart';
 import 'package:led_banner_studio/services/sync/p2p_sync_gateway.dart';
+import 'package:led_banner_studio/services/sync/qr_scanner_gateway.dart';
 import 'package:led_banner_studio/theme/studio_tokens.dart';
 
 typedef _Phase2TestHarness = ({
@@ -36,12 +37,14 @@ typedef _Phase2TestHarness = ({
   FakeHardwareInputGateway input,
   FakeAudioBeatGateway audio,
   FakeP2pSyncGateway p2p,
+  FakeQrScannerGateway qrScanner,
 });
 
 Future<_Phase2TestHarness> _createHarness(
   WidgetTester tester, {
   FakeAudioBeatGateway? audio,
   FakeP2pSyncGateway? p2p,
+  FakeQrScannerGateway? qrScanner,
   Clock? clock,
   int Function()? readMonoMs,
   bool grantPro = true,
@@ -58,6 +61,7 @@ Future<_Phase2TestHarness> _createHarness(
   final fakeInput = FakeHardwareInputGateway();
   final fakeAudio = audio ?? FakeAudioBeatGateway();
   final fakeP2p = p2p ?? FakeP2pSyncGateway();
+  final fakeQrScanner = qrScanner ?? FakeQrScannerGateway();
   final fakeIap = FakeIapGateway();
   final fakeAds = FakeAdGateway();
   final fakeExport = FakeVideoExportGateway();
@@ -66,6 +70,7 @@ Future<_Phase2TestHarness> _createHarness(
   addTearDown(fakeInput.dispose);
   addTearDown(fakeAudio.dispose);
   addTearDown(fakeP2p.dispose);
+  addTearDown(fakeQrScanner.dispose);
   addTearDown(fakeIap.dispose);
   addTearDown(fakeAds.dispose);
   addTearDown(fakeExport.dispose);
@@ -79,6 +84,7 @@ Future<_Phase2TestHarness> _createHarness(
       hardwareInputGatewayProvider.overrideWithValue(fakeInput),
       audioBeatGatewayProvider.overrideWithValue(fakeAudio),
       p2pSyncGatewayProvider.overrideWithValue(fakeP2p),
+      qrScannerGatewayProvider.overrideWithValue(fakeQrScanner),
       iapGatewayProvider.overrideWithValue(fakeIap),
       adGatewayProvider.overrideWithValue(fakeAds),
       videoExportGatewayProvider.overrideWithValue(fakeExport),
@@ -98,6 +104,7 @@ Future<_Phase2TestHarness> _createHarness(
     input: fakeInput,
     audio: fakeAudio,
     p2p: fakeP2p,
+    qrScanner: fakeQrScanner,
   );
 }
 
@@ -233,11 +240,14 @@ void main() {
     );
 
     testWidgets(
-      'Sync Join via 3 QR frames calibrates, selects Slot 2/3, and opens StagePlayerScreen with synced OpticalLedView',
+      'Sync Join falls back to _QrPasteDialog when camera is unavailable, validates inline, stays open across 3 frames, selects Slot 2/3, and opens StagePlayerScreen',
       (tester) async {
         var monoMs = 1000;
         final harness = await _createHarness(
           tester,
+          qrScanner: FakeQrScannerGateway(
+            startOutcome: const Err(QrCameraUnavailable()),
+          ),
           readMonoMs: () => monoMs,
         );
 
@@ -257,6 +267,48 @@ void main() {
         await tester.tap(find.text('Join'));
         await tester.pump();
 
+        await tester.ensureVisible(find.text('Scan Host QR'));
+        await tester.tap(find.text('Scan Host QR'));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 200));
+
+        expect(harness.qrScanner.startCount, 1);
+        expect(find.byType(AlertDialog), findsOneWidget);
+        expect(
+          find.descendant(
+            of: find.byType(AlertDialog),
+            matching: find.text('Calibrating QR 0/3'),
+          ),
+          findsOneWidget,
+        );
+
+        final dialogFieldFinder = find.descendant(
+          of: find.byType(AlertDialog),
+          matching: find.byType(TextField),
+        );
+        final dialogSubmitFinder = find
+            .descendant(
+              of: find.byType(AlertDialog),
+              matching: find.text('Scan Host QR'),
+            )
+            .last;
+
+        // Invalid payload shows inline error inside dialog and keeps dialog open
+        await tester.enterText(dialogFieldFinder, 'not-a-valid-qr');
+        await tester.pump();
+        await tester.tap(dialogSubmitFinder);
+        await tester.pump();
+        expect(find.byType(AlertDialog), findsOneWidget);
+        expect(
+          find.descendant(
+            of: find.byType(AlertDialog),
+            matching: find.text(
+              'Invalid QR code — scan a host QR from LED Studio',
+            ),
+          ),
+          findsOneWidget,
+        );
+
         for (var i = 0; i < 3; i++) {
           monoMs = 1000 + (i * 100);
           final payload = CrowdSyncPayloadCodec.encode(
@@ -273,32 +325,28 @@ void main() {
             ),
           );
 
-          await tester.ensureVisible(find.text('Scan Host QR'));
-          await tester.tap(find.text('Scan Host QR'));
+          await tester.enterText(dialogFieldFinder, payload);
+          await tester.pump();
+          await tester.tap(dialogSubmitFinder);
           await tester.pump();
           await tester.pump(const Duration(milliseconds: 200));
 
-          expect(find.byType(AlertDialog), findsOneWidget);
-          await tester.enterText(
-            find.descendant(
-              of: find.byType(AlertDialog),
-              matching: find.byType(TextField),
-            ),
-            payload,
-          );
-          await tester.pump();
-
-          await tester.tap(
-            find
-                .descendant(
-                  of: find.byType(AlertDialog),
-                  matching: find.text('Scan Host QR'),
-                )
-                .last,
-          );
-          await tester.pump();
-          await tester.pump(const Duration(milliseconds: 200));
-          expect(find.byType(AlertDialog), findsNothing);
+          if (i < 2) {
+            expect(find.byType(AlertDialog), findsOneWidget);
+            expect(
+              find.descendant(
+                of: find.byType(AlertDialog),
+                matching: find.text('Calibrating QR ${i + 1}/3'),
+              ),
+              findsOneWidget,
+            );
+            expect(
+              tester.widget<TextField>(dialogFieldFinder).controller?.text,
+              isEmpty,
+            );
+          } else {
+            expect(find.byType(AlertDialog), findsNothing);
+          }
         }
 
         expect(find.text('Synced and ready'), findsOneWidget);
@@ -477,6 +525,108 @@ void main() {
           harness.container.read(crowdSyncProvider).role,
           CrowdSyncRole.idle,
         );
+
+        await tester.pumpWidget(const SizedBox.shrink());
+      },
+    );
+
+    testWidgets(
+      'Sync Join with camera permission denied shows Open Settings banner without opening paste dialog',
+      (tester) async {
+        final harness = await _createHarness(
+          tester,
+          qrScanner: FakeQrScannerGateway(
+            startOutcome: const Err(QrCameraPermissionDenied()),
+          ),
+        );
+
+        await tester.pumpWidget(
+          UncontrolledProviderScope(
+            container: harness.container,
+            child: const LedStudioApp(),
+          ),
+        );
+        await tester.pump();
+
+        await tester.ensureVisible(find.text('Sync'));
+        await tester.tap(find.text('Sync'));
+        await tester.pump();
+
+        await tester.ensureVisible(find.text('Join'));
+        await tester.tap(find.text('Join'));
+        await tester.pump();
+
+        await tester.ensureVisible(find.text('Scan Host QR'));
+        await tester.tap(find.text('Scan Host QR'));
+        await tester.pump();
+
+        expect(find.byType(AlertDialog), findsNothing);
+        expect(find.text('Open Settings'), findsOneWidget);
+        expect(
+          harness.container.read(crowdSyncProvider).failure,
+          const CameraPermissionDenied(),
+        );
+
+        await tester.pumpWidget(const SizedBox.shrink());
+      },
+    );
+
+    testWidgets(
+      'Sync Join with live camera scanner calibrates from 3 streamed frames and auto-stops camera',
+      (tester) async {
+        var monoMs = 1000;
+        final harness = await _createHarness(
+          tester,
+          readMonoMs: () => monoMs,
+        );
+
+        await tester.pumpWidget(
+          UncontrolledProviderScope(
+            container: harness.container,
+            child: const LedStudioApp(),
+          ),
+        );
+        await tester.pump();
+
+        await tester.ensureVisible(find.text('Sync'));
+        await tester.tap(find.text('Sync'));
+        await tester.pump();
+
+        await tester.ensureVisible(find.text('Join'));
+        await tester.tap(find.text('Join'));
+        await tester.pump();
+
+        await tester.ensureVisible(find.text('Scan Host QR'));
+        await tester.tap(find.text('Scan Host QR'));
+        await tester.pump();
+
+        expect(find.byType(AlertDialog), findsNothing);
+        expect(harness.qrScanner.startCount, 1);
+        expect(harness.qrScanner.isScanning, isTrue);
+
+        for (var i = 0; i < 3; i++) {
+          monoMs = 1000 + (i * 100);
+          harness.qrScanner.emitPayload(
+            CrowdSyncPayloadCodec.encode(
+              CrowdSyncQrFrame(
+                protocolVersion: CrowdSyncQrFrame.currentVersion,
+                roomCode: 'LIVE',
+                text: 'CAM SYNC',
+                totalSlots: 3,
+                sessionStartHostMs: 5000,
+                hostNowMs: 2000 + (i * 100),
+                velocityDpPerSec: 220,
+                matrixRows: 20,
+                primaryColorArgb: StudioTokens.ledSwatches[0].value,
+              ),
+            ),
+          );
+          await tester.pump();
+        }
+
+        expect(find.text('Synced and ready'), findsOneWidget);
+        expect(harness.qrScanner.isScanning, isFalse);
+        expect(harness.qrScanner.stopCount, greaterThanOrEqualTo(1));
 
         await tester.pumpWidget(const SizedBox.shrink());
       },

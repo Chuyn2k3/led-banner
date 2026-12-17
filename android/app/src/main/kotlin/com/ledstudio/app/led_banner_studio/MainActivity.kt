@@ -7,6 +7,7 @@ class MainActivity : FlutterActivity() {
     private var displayHardwareHandler: DisplayHardwareHandler? = null
     private var audioPcmHandler: AudioPcmHandler? = null
     private var bleSyncHandler: BleSyncHandler? = null
+    private var qrScannerHandler: QrScannerHandler? = null
     private var videoExportHandler: VideoExportHandler? = null
     private var iapHandler: IapHandler? = null
     private var adsHandler: AdsHandler? = null
@@ -19,6 +20,7 @@ class MainActivity : FlutterActivity() {
         displayHardwareHandler = DisplayHardwareHandler(this, messenger)
         audioPcmHandler = AudioPcmHandler(this, messenger)
         bleSyncHandler = BleSyncHandler(this, messenger)
+        qrScannerHandler = QrScannerHandler(this, messenger)
         videoExportHandler = VideoExportHandler(this, messenger)
         iapHandler = IapHandler(messenger)
         adsHandler = AdsHandler(messenger)
@@ -33,6 +35,9 @@ class MainActivity : FlutterActivity() {
             return
         }
         if (bleSyncHandler?.onRequestPermissionsResult(requestCode, permissions, grantResults) == true) {
+            return
+        }
+        if (qrScannerHandler?.onRequestPermissionsResult(requestCode, permissions, grantResults) == true) {
             return
         }
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
@@ -52,6 +57,9 @@ class MainActivity : FlutterActivity() {
 
         bleSyncHandler?.dispose()
         bleSyncHandler = null
+
+        qrScannerHandler?.dispose()
+        qrScannerHandler = null
 
         videoExportHandler?.dispose()
         videoExportHandler = null

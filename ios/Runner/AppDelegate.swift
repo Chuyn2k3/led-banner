@@ -10,6 +10,7 @@ import UIKit
   private var displayHardwareHandler: DisplayHardwareHandler?
   private var audioPcmHandler: AudioPcmHandler?
   private var bleSyncHandler: BleSyncHandler?
+  private var qrScannerHandler: QrScannerHandler?
   private var videoExportHandler: VideoExportHandler?
   private var iapHandler: IapHandler?
   private var adsHandler: AdsHandler?
@@ -31,6 +32,7 @@ import UIKit
     displayHardwareHandler?.cleanup()
     audioPcmHandler?.cleanup()
     bleSyncHandler?.cleanup()
+    qrScannerHandler?.cleanup()
     videoExportHandler?.cleanup()
     super.applicationWillTerminate(application)
   }
@@ -39,6 +41,7 @@ import UIKit
     let display = DisplayHardwareHandler(messenger: messenger)
     let audio = AudioPcmHandler(messenger: messenger)
     let ble = BleSyncHandler(messenger: messenger)
+    let qrScanner = QrScannerHandler(messenger: messenger)
     let export = VideoExportHandler(messenger: messenger)
     let iap = IapHandler(messenger: messenger)
     let ads = AdsHandler(messenger: messenger)
@@ -46,6 +49,7 @@ import UIKit
     displayHardwareHandler = display
     audioPcmHandler = audio
     bleSyncHandler = ble
+    qrScannerHandler = qrScanner
     videoExportHandler = export
     iapHandler = iap
     adsHandler = ads
@@ -2216,6 +2220,425 @@ private final class IapHandler {
         result(false)
       }
     }
+  }
+}
+
+// MARK: - 7. Camera QR Scanner Handler
+
+private final class QrScannerHandler: NSObject,
+  FlutterStreamHandler,
+  AVCaptureMetadataOutputObjectsDelegate {
+
+  private let methodChannel: FlutterMethodChannel
+  private let eventChannel: FlutterEventChannel
+  private let sessionQueue = DispatchQueue(label: "com.ledstudio.app.qr_scanner")
+
+  private var eventSink: FlutterEventSink?
+  private var captureSession: AVCaptureSession?
+  private weak var previewController: QrScannerViewController?
+  private var permissionGeneration = 0
+  private var isScanning = false
+  private var lastEmittedPayload: String?
+  private var lastEmitTimestamp: CFAbsoluteTime = 0
+
+  init(messenger: FlutterBinaryMessenger) {
+    methodChannel = FlutterMethodChannel(
+      name: "com.ledstudio.app/qr_scanner",
+      binaryMessenger: messenger
+    )
+    eventChannel = FlutterEventChannel(
+      name: "com.ledstudio.app/qr_scanner_stream",
+      binaryMessenger: messenger
+    )
+    super.init()
+
+    methodChannel.setMethodCallHandler { [weak self] call, result in
+      self?.handle(call, result: result)
+    }
+    eventChannel.setStreamHandler(self)
+  }
+
+  deinit {
+    cleanup()
+  }
+
+  func cleanup() {
+    if Thread.isMainThread {
+      stopScannerOnMain()
+    } else {
+      DispatchQueue.main.async { [weak self] in
+        self?.stopScannerOnMain()
+      }
+    }
+  }
+
+  func onListen(
+    withArguments arguments: Any?,
+    eventSink events: @escaping FlutterEventSink
+  ) -> FlutterError? {
+    DispatchQueue.main.async { [weak self] in
+      self?.eventSink = events
+    }
+    return nil
+  }
+
+  func onCancel(withArguments arguments: Any?) -> FlutterError? {
+    DispatchQueue.main.async { [weak self] in
+      self?.eventSink = nil
+      self?.stopScannerOnMain()
+    }
+    return nil
+  }
+
+  private func handle(_ call: FlutterMethodCall, result: @escaping FlutterResult) {
+    DispatchQueue.main.async { [weak self] in
+      guard let self else {
+        result(
+          FlutterError(
+            code: "camera_unavailable",
+            message: "QR scanner handler was released.",
+            details: nil
+          )
+        )
+        return
+      }
+
+      switch call.method {
+      case "startQrScan":
+        self.startQrScanOnMain(result: result)
+
+      case "stopQrScan":
+        self.stopScannerOnMain()
+        result(nil)
+
+      default:
+        result(FlutterMethodNotImplemented)
+      }
+    }
+  }
+
+  private func startQrScanOnMain(result: @escaping FlutterResult) {
+    permissionGeneration += 1
+    let generation = permissionGeneration
+
+    if isScanning {
+      result(nil)
+      return
+    }
+
+    let status = AVCaptureDevice.authorizationStatus(for: .video)
+    if status == .restricted || status == .denied {
+      result(
+        FlutterError(
+          code: "camera_permission_denied",
+          message: "Camera permission was denied.",
+          details: nil
+        )
+      )
+      return
+    }
+
+    guard let device = AVCaptureDevice.default(
+      .builtInWideAngleCamera,
+      for: .video,
+      position: .back
+    ) else {
+      result(
+        FlutterError(
+          code: "camera_unavailable",
+          message: "No back-facing camera hardware is available.",
+          details: nil
+        )
+      )
+      return
+    }
+
+    switch status {
+    case .authorized:
+      beginCaptureOnMain(device: device, result: result)
+
+    case .notDetermined:
+      AVCaptureDevice.requestAccess(for: .video) { [weak self] granted in
+        DispatchQueue.main.async {
+          guard let self else {
+            result(
+              FlutterError(
+                code: "camera_unavailable",
+                message: "QR scanner handler was released.",
+                details: nil
+              )
+            )
+            return
+          }
+          if generation != self.permissionGeneration {
+            result(
+              FlutterError(
+                code: "camera_unavailable",
+                message: "Camera scan request was cancelled.",
+                details: nil
+              )
+            )
+            return
+          }
+          if !granted {
+            result(
+              FlutterError(
+                code: "camera_permission_denied",
+                message: "Camera permission was denied.",
+                details: nil
+              )
+            )
+            return
+          }
+          self.beginCaptureOnMain(device: device, result: result)
+        }
+      }
+
+    case .restricted, .denied:
+      result(
+        FlutterError(
+          code: "camera_permission_denied",
+          message: "Camera permission was denied.",
+          details: nil
+        )
+      )
+
+    @unknown default:
+      result(
+        FlutterError(
+          code: "camera_unavailable",
+          message: "Camera authorization status is unavailable.",
+          details: nil
+        )
+      )
+    }
+  }
+
+  private func beginCaptureOnMain(device: AVCaptureDevice, result: @escaping FlutterResult) {
+    if isScanning {
+      result(nil)
+      return
+    }
+
+    guard let presenter = Self.topViewController() else {
+      result(
+        FlutterError(
+          code: "camera_unavailable",
+          message: "Unable to find an active view controller for QR scanning.",
+          details: nil
+        )
+      )
+      return
+    }
+
+    let session = AVCaptureSession()
+    if session.canSetSessionPreset(.high) {
+      session.sessionPreset = .high
+    }
+
+    let input: AVCaptureDeviceInput
+    do {
+      input = try AVCaptureDeviceInput(device: device)
+    } catch {
+      result(
+        FlutterError(
+          code: "camera_unavailable",
+          message: "Unable to open camera input: \(error.localizedDescription)",
+          details: nil
+        )
+      )
+      return
+    }
+
+    guard session.canAddInput(input) else {
+      result(
+        FlutterError(
+          code: "camera_unavailable",
+          message: "Camera input cannot be attached to capture session.",
+          details: nil
+        )
+      )
+      return
+    }
+    session.addInput(input)
+
+    let metadataOutput = AVCaptureMetadataOutput()
+    guard session.canAddOutput(metadataOutput) else {
+      result(
+        FlutterError(
+          code: "camera_unavailable",
+          message: "QR metadata output cannot be attached to capture session.",
+          details: nil
+        )
+      )
+      return
+    }
+    session.addOutput(metadataOutput)
+    metadataOutput.setMetadataObjectsDelegate(self, queue: sessionQueue)
+    guard metadataOutput.availableMetadataObjectTypes.contains(.qr) else {
+      result(
+        FlutterError(
+          code: "camera_unavailable",
+          message: "QR metadata scanning is unavailable on this camera.",
+          details: nil
+        )
+      )
+      return
+    }
+    metadataOutput.metadataObjectTypes = [.qr]
+
+    let modalVC = QrScannerViewController(session: session) { [weak self] in
+      self?.stopScannerOnMain()
+    }
+    modalVC.modalPresentationStyle = .fullScreen
+
+    captureSession = session
+    previewController = modalVC
+    isScanning = true
+    lastEmittedPayload = nil
+    lastEmitTimestamp = 0
+
+    sessionQueue.async {
+      session.startRunning()
+    }
+    presenter.present(modalVC, animated: true)
+    result(nil)
+  }
+
+  func metadataOutput(
+    _ output: AVCaptureMetadataOutput,
+    didOutput metadataObjects: [AVMetadataObject],
+    from connection: AVCaptureConnection
+  ) {
+    for object in metadataObjects {
+      guard let readable = object as? AVMetadataMachineReadableCodeObject,
+            readable.type == .qr,
+            let payload = readable.stringValue,
+            !payload.isEmpty else {
+        continue
+      }
+
+      let now = CFAbsoluteTimeGetCurrent()
+      if payload == lastEmittedPayload && (now - lastEmitTimestamp) < 0.05 {
+        return
+      }
+      lastEmittedPayload = payload
+      lastEmitTimestamp = now
+
+      DispatchQueue.main.async { [weak self] in
+        guard let self, self.isScanning else { return }
+        self.eventSink?(payload)
+      }
+      return
+    }
+  }
+
+  private func stopScannerOnMain() {
+    permissionGeneration += 1
+    isScanning = false
+    lastEmittedPayload = nil
+    lastEmitTimestamp = 0
+
+    if let session = captureSession {
+      captureSession = nil
+      sessionQueue.async {
+        if session.isRunning {
+          session.stopRunning()
+        }
+      }
+    }
+
+    if let vc = previewController {
+      previewController = nil
+      if vc.presentingViewController != nil {
+        vc.dismiss(animated: true)
+      }
+    }
+  }
+
+  private static func topViewController() -> UIViewController? {
+    let root: UIViewController?
+    if #available(iOS 13.0, *) {
+      root = UIApplication.shared.connectedScenes
+        .compactMap { $0 as? UIWindowScene }
+        .flatMap { $0.windows }
+        .first(where: { $0.isKeyWindow })?
+        .rootViewController
+        ?? UIApplication.shared.delegate?.window??.rootViewController
+    } else {
+      root = UIApplication.shared.keyWindow?.rootViewController
+        ?? UIApplication.shared.delegate?.window??.rootViewController
+    }
+
+    var current = root
+    while let presented = current?.presentedViewController {
+      current = presented
+    }
+    return current
+  }
+}
+
+private final class QrScannerViewController: UIViewController {
+  private let session: AVCaptureSession
+  private let onCancel: () -> Void
+  private var previewLayer: AVCaptureVideoPreviewLayer?
+
+  init(session: AVCaptureSession, onCancel: @escaping () -> Void) {
+    self.session = session
+    self.onCancel = onCancel
+    super.init(nibName: nil, bundle: nil)
+  }
+
+  @available(*, unavailable)
+  required init?(coder: NSCoder) {
+    fatalError("init(coder:) has not been implemented")
+  }
+
+  override var prefersStatusBarHidden: Bool { true }
+
+  override func viewDidLoad() {
+    super.viewDidLoad()
+    view.backgroundColor = .black
+
+    let preview = AVCaptureVideoPreviewLayer(session: session)
+    preview.videoGravity = .resizeAspectFill
+    preview.frame = view.bounds
+    view.layer.addSublayer(preview)
+    previewLayer = preview
+
+    let cancelButton = UIButton(type: .system)
+    cancelButton.translatesAutoresizingMaskIntoConstraints = false
+    cancelButton.backgroundColor = UIColor.black.withAlphaComponent(0.65)
+    cancelButton.tintColor = .white
+    cancelButton.layer.cornerRadius = 22
+    cancelButton.layer.borderWidth = 1
+    cancelButton.layer.borderColor = UIColor.white.withAlphaComponent(0.24).cgColor
+    cancelButton.accessibilityLabel = "Cancel"
+    if #available(iOS 13.0, *) {
+      let config = UIImage.SymbolConfiguration(pointSize: 16, weight: .semibold)
+      cancelButton.setImage(UIImage(systemName: "xmark", withConfiguration: config), for: .normal)
+    } else {
+      cancelButton.setTitle("Cancel", for: .normal)
+      cancelButton.titleLabel?.font = UIFont.systemFont(ofSize: 14, weight: .semibold)
+    }
+    cancelButton.addTarget(self, action: #selector(handleCancelTap), for: .touchUpInside)
+
+    view.addSubview(cancelButton)
+    NSLayoutConstraint.activate([
+      cancelButton.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor, constant: 16),
+      cancelButton.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor, constant: -16),
+      cancelButton.widthAnchor.constraint(greaterThanOrEqualToConstant: 44),
+      cancelButton.heightAnchor.constraint(equalToConstant: 44),
+    ])
+  }
+
+  override func viewDidLayoutSubviews() {
+    super.viewDidLayoutSubviews()
+    previewLayer?.frame = view.bounds
+  }
+
+  @objc private func handleCancelTap() {
+    onCancel()
   }
 }
 

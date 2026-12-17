@@ -3,6 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:led_banner_studio/core/result/result.dart';
 import 'package:led_banner_studio/services/display/display_hardware_gateway.dart';
 import 'package:led_banner_studio/services/input/hardware_input_gateway.dart';
+import 'package:led_banner_studio/services/sync/qr_scanner_gateway.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -244,6 +245,135 @@ void main() {
 
         expect(afterDisposeHandled, isFalse);
         expect(received, hasLength(2));
+      },
+    );
+  });
+
+  group('SystemQrScannerGateway', () {
+    const methodChannel = MethodChannel('com.ledstudio.app/qr_scanner');
+    const eventChannelName = 'com.ledstudio.app/qr_scanner_stream';
+    const eventChannel = MethodChannel(eventChannelName);
+
+    test(
+      'startQrScan maps MissingPluginException and PlatformException codes',
+      () async {
+        final messenger =
+            TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+        addTearDown(() {
+          messenger
+            ..setMockMethodCallHandler(methodChannel, null)
+            ..setMockMethodCallHandler(eventChannel, null);
+        });
+
+        final gateway = SystemQrScannerGateway();
+        addTearDown(gateway.dispose);
+
+        messenger.setMockMethodCallHandler(
+          methodChannel,
+          (call) => throw MissingPluginException('missing'),
+        );
+        expect(
+          await gateway.startQrScan(),
+          const Err<Stream<String>, QrScannerFailure>(QrCameraUnavailable()),
+        );
+
+        messenger.setMockMethodCallHandler(
+          methodChannel,
+          (call) => throw PlatformException(code: 'camera_permission_denied'),
+        );
+        expect(
+          await gateway.startQrScan(),
+          const Err<Stream<String>, QrScannerFailure>(
+            QrCameraPermissionDenied(),
+          ),
+        );
+
+        messenger.setMockMethodCallHandler(
+          methodChannel,
+          (call) => throw PlatformException(code: 'camera_unavailable'),
+        );
+        expect(
+          await gateway.startQrScan(),
+          const Err<Stream<String>, QrScannerFailure>(QrCameraUnavailable()),
+        );
+
+        messenger.setMockMethodCallHandler(
+          methodChannel,
+          (call) => throw PlatformException(code: 'unexpected_error'),
+        );
+        expect(
+          await gateway.startQrScan(),
+          const Err<Stream<String>, QrScannerFailure>(QrCameraUnavailable()),
+        );
+      },
+    );
+
+    test(
+      'startQrScan streams payloads only while active and handles stopQrScan and idempotent dispose',
+      () async {
+        final messenger =
+            TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+        final methodCalls = <String>[];
+        final eventCalls = <String>[];
+
+        messenger
+          ..setMockMethodCallHandler(methodChannel, (call) async {
+            methodCalls.add(call.method);
+            return null;
+          })
+          ..setMockMethodCallHandler(eventChannel, (call) async {
+            eventCalls.add(call.method);
+            return null;
+          });
+        addTearDown(() {
+          messenger
+            ..setMockMethodCallHandler(methodChannel, null)
+            ..setMockMethodCallHandler(eventChannel, null);
+        });
+
+        final gateway = SystemQrScannerGateway();
+        final startResult = await gateway.startQrScan();
+        expect(startResult, isA<Ok<Stream<String>, QrScannerFailure>>());
+
+        final received = <String>[];
+        final sub = (startResult as Ok<Stream<String>, QrScannerFailure>)
+            .value
+            .listen(received.add);
+        addTearDown(sub.cancel);
+
+        await Future<void>.delayed(Duration.zero);
+        expect(methodCalls, ['startQrScan']);
+        expect(eventCalls, ['listen']);
+
+        Future<void> emitNative(Object? payload) async {
+          await messenger.handlePlatformMessage(
+            eventChannelName,
+            const StandardMethodCodec().encodeSuccessEnvelope(payload),
+            (_) {},
+          );
+          await Future<void>.delayed(Duration.zero);
+        }
+
+        await emitNative('{"v":1,"r":"AB23"}');
+        await emitNative('');
+        await emitNative(42);
+        expect(received, ['{"v":1,"r":"AB23"}']);
+
+        await gateway.stopQrScan();
+        expect(methodCalls, ['startQrScan', 'stopQrScan']);
+        expect(eventCalls, ['listen', 'cancel']);
+
+        // Events arriving while inactive must not be forwarded.
+        await emitNative('{"v":1,"r":"IGNORED"}');
+        expect(received, ['{"v":1,"r":"AB23"}']);
+
+        gateway
+          ..dispose()
+          ..dispose();
+        expect(
+          await gateway.startQrScan(),
+          const Err<Stream<String>, QrScannerFailure>(QrCameraUnavailable()),
+        );
       },
     );
   });

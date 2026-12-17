@@ -4,6 +4,7 @@ import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:led_banner_studio/core/result/result.dart';
 import 'package:led_banner_studio/features/crowd_sync/domain/crowd_sync_codec.dart';
 import 'package:led_banner_studio/features/crowd_sync/domain/crowd_sync_models.dart';
 import 'package:led_banner_studio/features/crowd_sync/presentation/crowd_sync_notifier.dart';
@@ -72,6 +73,15 @@ class _CrowdSyncPanelState extends ConsumerState<CrowdSyncPanel> {
         onSubmitPayload: notifier.ingestScannedQrPayload,
       ),
     );
+  }
+
+  Future<void> _startCameraOrPasteFallback() async {
+    final result =
+        await ref.read(crowdSyncProvider.notifier).startCameraQrScan();
+    if (!mounted) return;
+    if (result case Ok(value: false)) {
+      await _openQrPasteDialog();
+    }
   }
 
   @override
@@ -155,7 +165,11 @@ class _CrowdSyncPanelState extends ConsumerState<CrowdSyncPanel> {
                   unawaited(showProUnlockSheet(context));
                   return;
                 }
-                (widget.onScanQrPressed ?? _openQrPasteDialog)();
+                if (widget.onScanQrPressed case final customHandler?) {
+                  customHandler();
+                  return;
+                }
+                unawaited(_startCameraOrPasteFallback());
               },
               onSelectSlot: syncNotifier.setSlotIndex,
               onStartSyncedDisplay: widget.onStartSyncedDisplay,
@@ -165,6 +179,19 @@ class _CrowdSyncPanelState extends ConsumerState<CrowdSyncPanel> {
       ],
     );
   }
+}
+
+String _localizedSyncFailure(
+  AppLocalizations l10n,
+  CrowdSyncFailure failure,
+) {
+  return switch (failure) {
+    BleUnavailable() => l10n.syncFailureBleUnavailable,
+    CameraPermissionDenied() => l10n.syncFailureCameraPermissionDenied,
+    InvalidQrPayload() => l10n.syncFailureInvalidQrPayload,
+    UnsupportedProtocolVersion() => l10n.syncFailureUnsupportedProtocolVersion,
+    CalibrationTimeout() => l10n.syncFailureCalibrationTimeout,
+  };
 }
 
 class _SyncFailureBanner extends StatelessWidget {
@@ -180,14 +207,7 @@ class _SyncFailureBanner extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = StudioThemeExtension.of(context);
     final l10n = AppLocalizations.of(context);
-    final message = switch (failure) {
-      BleUnavailable() => l10n.syncFailureBleUnavailable,
-      CameraPermissionDenied() => l10n.syncFailureCameraPermissionDenied,
-      InvalidQrPayload() => l10n.syncFailureInvalidQrPayload,
-      UnsupportedProtocolVersion() =>
-        l10n.syncFailureUnsupportedProtocolVersion,
-      CalibrationTimeout() => l10n.syncFailureCalibrationTimeout,
-    };
+    final message = _localizedSyncFailure(l10n, failure);
     final showSettings =
         failure is CameraPermissionDenied || failure is BleUnavailable;
 
@@ -802,17 +822,19 @@ class _SyncActionButton extends StatelessWidget {
   }
 }
 
-class _QrPasteDialog extends StatefulWidget {
+class _QrPasteDialog extends ConsumerStatefulWidget {
   const _QrPasteDialog({required this.onSubmitPayload});
 
-  final ValueChanged<String> onSubmitPayload;
+  final Result<void, CrowdSyncFailure> Function(String) onSubmitPayload;
 
   @override
-  State<_QrPasteDialog> createState() => _QrPasteDialogState();
+  ConsumerState<_QrPasteDialog> createState() => _QrPasteDialogState();
 }
 
-class _QrPasteDialogState extends State<_QrPasteDialog> {
+class _QrPasteDialogState extends ConsumerState<_QrPasteDialog> {
   late final TextEditingController _controller;
+  CrowdSyncFailure? _inlineFailure;
+  bool _hasPopped = false;
 
   @override
   void initState() {
@@ -826,46 +848,106 @@ class _QrPasteDialogState extends State<_QrPasteDialog> {
     super.dispose();
   }
 
-  void _submit() {
-    widget.onSubmitPayload(_controller.text);
+  void _popIfMounted() {
+    if (_hasPopped || !mounted) return;
+    _hasPopped = true;
     Navigator.of(context).pop();
+  }
+
+  void _submit() {
+    final result = widget.onSubmitPayload(_controller.text);
+    switch (result) {
+      case Ok():
+        _controller.clear();
+        if (_inlineFailure != null) {
+          setState(() => _inlineFailure = null);
+        }
+        final syncState = ref.read(crowdSyncProvider);
+        if (syncState.role == CrowdSyncRole.joiner && syncState.isCalibrated) {
+          _popIfMounted();
+        }
+      case Err(:final failure):
+        setState(() => _inlineFailure = failure);
+    }
   }
 
   @override
   Widget build(BuildContext context) {
     final theme = StudioThemeExtension.of(context);
     final l10n = AppLocalizations.of(context);
+    final (calibratedFrames, isCalibrated) = ref.watch(
+      crowdSyncProvider.select((s) => (s.calibratedQrFrames, s.isCalibrated)),
+    );
+
+    ref.listen(
+      crowdSyncProvider.select((s) => (s.role, s.isCalibrated)),
+      (previous, next) {
+        if (next.$1 == CrowdSyncRole.joiner && next.$2 && previous != next) {
+          _popIfMounted();
+        }
+      },
+    );
 
     return AlertDialog(
       backgroundColor: theme.surfaceElevated,
+      scrollable: true,
       title: Text(
         l10n.syncScanQrAction,
         style: TextStyle(color: theme.textPrimary, fontSize: 16),
       ),
-      content: TextField(
-        controller: _controller,
-        autofocus: true,
-        textInputAction: TextInputAction.done,
-        onSubmitted: (_) => _submit(),
-        style: TextStyle(color: theme.textPrimary, fontSize: 14),
-        cursorColor: theme.accentSignal,
-        decoration: InputDecoration(
-          filled: true,
-          fillColor: theme.surfaceControl,
-          enabledBorder: OutlineInputBorder(
-            borderRadius: StudioTokens.radiusSm,
-            borderSide: BorderSide(color: theme.borderHairline),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(
+            isCalibrated
+                ? l10n.syncQrReady
+                : l10n.syncQrCalibrating(calibratedFrames),
+            style: TextStyle(
+              color: isCalibrated ? theme.accentSignal : theme.textSecondary,
+              fontSize: 13,
+              fontWeight: FontWeight.w600,
+              fontFeatures: const [FontFeature.tabularFigures()],
+            ),
           ),
-          focusedBorder: OutlineInputBorder(
-            borderRadius: StudioTokens.radiusSm,
-            borderSide: BorderSide(color: theme.borderActive),
+          const SizedBox(height: StudioTokens.spaceSm),
+          TextField(
+            controller: _controller,
+            autofocus: true,
+            textInputAction: TextInputAction.done,
+            onSubmitted: (_) => _submit(),
+            style: TextStyle(color: theme.textPrimary, fontSize: 14),
+            cursorColor: theme.accentSignal,
+            decoration: InputDecoration(
+              filled: true,
+              fillColor: theme.surfaceControl,
+              enabledBorder: OutlineInputBorder(
+                borderRadius: StudioTokens.radiusSm,
+                borderSide: BorderSide(color: theme.borderHairline),
+              ),
+              focusedBorder: OutlineInputBorder(
+                borderRadius: StudioTokens.radiusSm,
+                borderSide: BorderSide(color: theme.borderActive),
+              ),
+            ),
           ),
-        ),
+          if (_inlineFailure case final failure?) ...[
+            const SizedBox(height: StudioTokens.spaceSm),
+            Text(
+              _localizedSyncFailure(l10n, failure),
+              style: TextStyle(
+                color: theme.textSecondary,
+                fontSize: 12,
+                fontWeight: FontWeight.w500,
+              ),
+            ),
+          ],
+        ],
       ),
       actions: [
         IconButton(
           tooltip: l10n.cancelAction,
-          onPressed: () => Navigator.of(context).pop(),
+          onPressed: _popIfMounted,
           icon: Icon(CupertinoIcons.xmark, color: theme.textSecondary),
         ),
         _SyncActionButton(

@@ -14,6 +14,7 @@ import 'package:led_banner_studio/features/led_engine/domain/smart_distance_calc
 import 'package:led_banner_studio/features/led_engine/domain/synced_scroll_math.dart';
 import 'package:led_banner_studio/features/led_engine/presentation/banner_session_notifier.dart';
 import 'package:led_banner_studio/services/sync/p2p_sync_gateway.dart';
+import 'package:led_banner_studio/services/sync/qr_scanner_gateway.dart';
 
 export 'package:led_banner_studio/core/clock/monotonic_clock.dart'
     show monotonicClockMsProvider, monotonicClockProvider;
@@ -148,9 +149,11 @@ class CrowdSyncNotifier extends Notifier<CrowdSyncState> {
   static final math.Random _secureRandom = math.Random.secure();
 
   late P2pSyncGateway _gateway;
+  late QrScannerGateway _qrScanner;
   late int Function() _readMonoMs;
 
   Timer? _qrRefreshTimer;
+  StreamSubscription<String>? _qrScanSubscription;
   final List<({int hostNowMs, int localMonoMs})> _qrObservations = [];
   BannerConfig? _activeHostConfig;
   ({
@@ -161,12 +164,14 @@ class CrowdSyncNotifier extends Notifier<CrowdSyncState> {
   })? _lastAppliedBannerSnapshot;
   int _sessionEpoch = 0;
   int _advertiseToken = 0;
+  int _qrScanToken = 0;
   bool _isDisposed = false;
 
   @override
   CrowdSyncState build() {
     _isDisposed = false;
     final gateway = _gateway = ref.read(p2pSyncGatewayProvider);
+    final qrScanner = _qrScanner = ref.read(qrScannerGatewayProvider);
     _readMonoMs = ref.read(monotonicClockMsProvider);
 
     ref
@@ -190,12 +195,15 @@ class CrowdSyncNotifier extends Notifier<CrowdSyncState> {
         _isDisposed = true;
         _sessionEpoch++;
         _advertiseToken++;
+        _qrScanToken++;
         _cancelQrRefreshTimer();
+        _cancelQrScanSubscription();
         _qrObservations.clear();
         _activeHostConfig = null;
         _lastAppliedBannerSnapshot = null;
         unawaited(gateway.cancelJoin());
         unawaited(gateway.stopHostAdvertising());
+        unawaited(qrScanner.stopQrScan());
       });
 
     return const CrowdSyncState.idle();
@@ -210,7 +218,10 @@ class CrowdSyncNotifier extends Notifier<CrowdSyncState> {
 
     final epoch = ++_sessionEpoch;
     _advertiseToken++;
+    _qrScanToken++;
     _cancelQrRefreshTimer();
+    _cancelQrScanSubscription();
+    unawaited(_qrScanner.stopQrScan());
     _qrObservations.clear();
     _activeHostConfig = config;
     _lastAppliedBannerSnapshot = null;
@@ -313,11 +324,16 @@ class CrowdSyncNotifier extends Notifier<CrowdSyncState> {
 
     final epoch = ++_sessionEpoch;
     _advertiseToken++;
+    _qrScanToken++;
     _cancelQrRefreshTimer();
+    _cancelQrScanSubscription();
     _qrObservations.clear();
     _activeHostConfig = null;
     _lastAppliedBannerSnapshot = null;
-    await _gateway.cancelJoin();
+    await Future.wait([
+      _gateway.cancelJoin(),
+      _qrScanner.stopQrScan(),
+    ]);
     if (_isDisposed || _sessionEpoch != epoch) {
       return const Err(CalibrationTimeout());
     }
@@ -413,6 +429,89 @@ class CrowdSyncNotifier extends Notifier<CrowdSyncState> {
             }
         }
     }
+  }
+
+  Future<Result<bool, CrowdSyncFailure>> startCameraQrScan() async {
+    if (_isDisposed) {
+      return const Err(CalibrationTimeout());
+    }
+
+    final epoch = ++_sessionEpoch;
+    _advertiseToken++;
+    final scanToken = ++_qrScanToken;
+    _cancelQrRefreshTimer();
+    _cancelQrScanSubscription();
+    _qrObservations.clear();
+    _activeHostConfig = null;
+    _lastAppliedBannerSnapshot = null;
+
+    await Future.wait([
+      _qrScanner.stopQrScan(),
+      _gateway.cancelJoin(),
+    ]);
+    if (_isDisposed || _sessionEpoch != epoch || _qrScanToken != scanToken) {
+      return const Err(CalibrationTimeout());
+    }
+
+    if (state.role == CrowdSyncRole.host) {
+      if (state.isAdvertising) {
+        unawaited(_gateway.stopHostAdvertising());
+      }
+      state = const CrowdSyncState.idle().copyWith(
+        totalSlots: state.totalSlots,
+        slotIndex: state.slotIndex,
+      );
+    } else {
+      state = state.copyWith(clearFailure: true, isConnecting: false);
+    }
+
+    final scanResult = await _qrScanner.startQrScan();
+    if (_isDisposed || _sessionEpoch != epoch || _qrScanToken != scanToken) {
+      if (scanResult is Ok<Stream<String>, QrScannerFailure>) {
+        unawaited(_qrScanner.stopQrScan());
+      }
+      return const Err(CalibrationTimeout());
+    }
+
+    switch (scanResult) {
+      case Err(failure: QrCameraPermissionDenied()):
+        state = state.copyWith(failure: const CameraPermissionDenied());
+        return const Err(CameraPermissionDenied());
+      case Err(failure: QrCameraUnavailable()):
+        return const Ok(false);
+      case Ok(value: final stream):
+        if (state.role == CrowdSyncRole.joiner &&
+            (state.isCalibrated || state.calibratedQrFrames > 0)) {
+          state = state.copyWith(
+            calibratedQrFrames: 0,
+            isCalibrated: false,
+            clearFailure: true,
+          );
+        }
+        _qrScanSubscription = stream.listen(
+          (rawPayload) {
+            if (_isDisposed ||
+                _sessionEpoch != epoch ||
+                _qrScanToken != scanToken) {
+              return;
+            }
+            ingestScannedQrPayload(rawPayload);
+            if (state.isCalibrated &&
+                state.role == CrowdSyncRole.joiner &&
+                state.transport == CrowdSyncTransport.opticalQr) {
+              unawaited(stopCameraQrScan());
+            }
+          },
+          onError: (Object _) {},
+        );
+        return const Ok(true);
+    }
+  }
+
+  Future<void> stopCameraQrScan() async {
+    _qrScanToken++;
+    _cancelQrScanSubscription();
+    await _qrScanner.stopQrScan();
   }
 
   Result<void, CrowdSyncFailure> ingestScannedQrPayload(String rawPayload) {
@@ -534,7 +633,9 @@ class CrowdSyncNotifier extends Notifier<CrowdSyncState> {
 
     final epoch = ++_sessionEpoch;
     _advertiseToken++;
+    _qrScanToken++;
     _cancelQrRefreshTimer();
+    _cancelQrScanSubscription();
     _qrObservations.clear();
     _activeHostConfig = null;
     _lastAppliedBannerSnapshot = null;
@@ -542,6 +643,7 @@ class CrowdSyncNotifier extends Notifier<CrowdSyncState> {
     await Future.wait([
       _gateway.stopHostAdvertising(),
       _gateway.cancelJoin(),
+      _qrScanner.stopQrScan(),
     ]);
     if (!_isDisposed && _sessionEpoch == epoch) {
       state = const CrowdSyncState.idle();
@@ -553,10 +655,15 @@ class CrowdSyncNotifier extends Notifier<CrowdSyncState> {
 
     final epoch = ++_sessionEpoch;
     _advertiseToken++;
+    _qrScanToken++;
     _cancelQrRefreshTimer();
+    _cancelQrScanSubscription();
     if (state.role == CrowdSyncRole.host) {
       state = state.copyWith(isAdvertising: false, isConnecting: false);
-      await _gateway.stopHostAdvertising();
+      await Future.wait([
+        _gateway.stopHostAdvertising(),
+        _qrScanner.stopQrScan(),
+      ]);
       if (!_isDisposed && _sessionEpoch == epoch) {
         state = state.copyWith(isAdvertising: false, isConnecting: false);
       }
@@ -564,7 +671,10 @@ class CrowdSyncNotifier extends Notifier<CrowdSyncState> {
       if (state.isConnecting) {
         state = state.copyWith(isConnecting: false);
       }
-      await _gateway.cancelJoin();
+      await Future.wait([
+        _gateway.cancelJoin(),
+        _qrScanner.stopQrScan(),
+      ]);
     }
   }
 
@@ -690,6 +800,11 @@ class CrowdSyncNotifier extends Notifier<CrowdSyncState> {
   void _cancelQrRefreshTimer() {
     _qrRefreshTimer?.cancel();
     _qrRefreshTimer = null;
+  }
+
+  void _cancelQrScanSubscription() {
+    unawaited(_qrScanSubscription?.cancel() ?? Future<void>.value());
+    _qrScanSubscription = null;
   }
 
   String _encodeHostPayload({

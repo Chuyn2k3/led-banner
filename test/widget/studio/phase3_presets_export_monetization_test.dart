@@ -32,6 +32,7 @@ import 'package:led_banner_studio/services/input/hardware_input_gateway.dart';
 import 'package:led_banner_studio/services/monetization/ad_gateway.dart';
 import 'package:led_banner_studio/services/monetization/iap_gateway.dart';
 import 'package:led_banner_studio/services/sync/p2p_sync_gateway.dart';
+import 'package:led_banner_studio/services/sync/qr_scanner_gateway.dart';
 
 final class _RecordedRenderFrame {
   const _RecordedRenderFrame({
@@ -98,6 +99,7 @@ Future<_Phase3TestEnv> _createPhase3Env(
   final fakeInput = FakeHardwareInputGateway();
   final fakeAudio = FakeAudioBeatGateway();
   final fakeP2p = FakeP2pSyncGateway();
+  final fakeQrScanner = FakeQrScannerGateway();
   final fakeIap = iap ?? FakeIapGateway();
   final fakeAds = ads ??
       FakeAdGateway(
@@ -111,6 +113,7 @@ Future<_Phase3TestEnv> _createPhase3Env(
   addTearDown(fakeInput.dispose);
   addTearDown(fakeAudio.dispose);
   addTearDown(fakeP2p.dispose);
+  addTearDown(fakeQrScanner.dispose);
   addTearDown(fakeIap.dispose);
   addTearDown(fakeAds.dispose);
   addTearDown(fakeExport.dispose);
@@ -124,6 +127,7 @@ Future<_Phase3TestEnv> _createPhase3Env(
       hardwareInputGatewayProvider.overrideWithValue(fakeInput),
       audioBeatGatewayProvider.overrideWithValue(fakeAudio),
       p2pSyncGatewayProvider.overrideWithValue(fakeP2p),
+      qrScannerGatewayProvider.overrideWithValue(fakeQrScanner),
       iapGatewayProvider.overrideWithValue(fakeIap),
       adGatewayProvider.overrideWithValue(fakeAds),
       videoExportGatewayProvider.overrideWithValue(fakeExport),
