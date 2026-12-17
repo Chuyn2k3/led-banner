@@ -354,4 +354,20 @@ class AppLocalizationsVi extends AppLocalizations {
 
   @override
   String get closeAction => 'Đóng';
+
+  @override
+  String get earlyAccessBadge => 'Miễn phí sớm';
+
+  @override
+  String get proComingSoonTitle => 'Gói Pro sắp ra mắt';
+
+  @override
+  String get proComingSoonBody =>
+      'Toàn bộ hiệu ứng LED, Nhịp nhạc, Đồng bộ nhiều máy, lưu không giới hạn và xuất video 1080p sạch đang mở miễn phí giai đoạn ra mắt. Gói Pro sẽ sớm ra mắt.';
+
+  @override
+  String get resolution720p => '720p 60fps';
+
+  @override
+  String get resolution1080p => '1080p 60fps Sạch';
 }

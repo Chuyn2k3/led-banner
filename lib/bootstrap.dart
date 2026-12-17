@@ -69,9 +69,13 @@ Future<void> bootstrap() async {
     'LED_STUDIO_FORCE_FREE_GATES',
   );
   const debugUnlockAllPro = kDebugMode && !forceFreeGates;
+  const isMonetizationEnabled = bool.fromEnvironment(
+    'LED_STUDIO_ENABLE_MONETIZATION',
+  );
 
   final container = ProviderContainer(
     overrides: [
+      isMonetizationEnabledProvider.overrideWithValue(isMonetizationEnabled),
       debugUnlockAllProProvider.overrideWithValue(debugUnlockAllPro),
       shaderBundleProvider.overrideWithValue(shaders),
       clockProvider.overrideWithValue(clock),

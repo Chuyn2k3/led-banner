@@ -24,7 +24,9 @@ import 'package:led_banner_studio/features/monetization/presentation/entitlement
 import 'package:led_banner_studio/features/monetization/presentation/pro_unlock_sheet.dart';
 import 'package:led_banner_studio/features/presets/presentation/presets_sheet.dart';
 import 'package:led_banner_studio/features/studio/presentation/studio_screen.dart';
+import 'package:led_banner_studio/l10n/generated/app_localizations.dart';
 import 'package:led_banner_studio/l10n/generated/app_localizations_en.dart';
+import 'package:led_banner_studio/l10n/generated/app_localizations_vi.dart';
 import 'package:led_banner_studio/services/audio/audio_beat_gateway.dart';
 import 'package:led_banner_studio/services/display/display_hardware_gateway.dart';
 import 'package:led_banner_studio/services/export/video_export_gateway.dart';
@@ -785,6 +787,89 @@ void main() {
 
           expect(find.text(l10n.persistActionFailed), findsOneWidget);
           _assertNoOverflowAndNoEmojis(tester);
+
+          await _teardownWidgetTree(tester);
+        },
+      );
+    }
+  });
+
+  group('Early Access Free Launch Mode', () {
+    for (final (Locale locale, AppLocalizations localized) in <(
+      Locale,
+      AppLocalizations,
+    )>[
+      (const Locale('en'), AppLocalizationsEn()),
+      (const Locale('vi'), AppLocalizationsVi()),
+    ]) {
+      testWidgets(
+        'renders Early Access header pill, Pro Coming Soon sheet, and clean 1080p export at 320x568 for ${locale.languageCode}',
+        (tester) async {
+          tester.binding.platformDispatcher.localesTestValue = <Locale>[locale];
+          addTearDown(
+            tester.binding.platformDispatcher.clearLocalesTestValue,
+          );
+
+          final env = await _createPhase3Env(
+            tester,
+            preloadAd: true,
+            extraOverrides: [
+              isMonetizationEnabledProvider.overrideWithValue(false),
+            ],
+          );
+          await _pumpApp(
+            tester,
+            env.container,
+            logicalSize: const Size(320, 568),
+          );
+
+          expect(env.iap.restoreCallCount, 0);
+          expect(env.ads.initializeCallCount, 0);
+          expect(env.ads.preloadCallCount, 0);
+
+          final earlyAccessPill = find.text(localized.earlyAccessBadge);
+          expect(earlyAccessPill, findsOneWidget);
+          _assertNoOverflowAndNoEmojis(tester);
+
+          await tester.ensureVisible(earlyAccessPill);
+          await tester.tap(earlyAccessPill);
+          await tester.pump();
+          await tester.pump(const Duration(milliseconds: 250));
+
+          expect(find.byType(ProUnlockSheet), findsOneWidget);
+          expect(find.text(localized.proComingSoonTitle), findsOneWidget);
+          expect(find.text(localized.proComingSoonBody), findsOneWidget);
+          expect(find.text(localized.proLifetimeAction), findsNothing);
+          expect(find.text(localized.restorePurchasesAction), findsNothing);
+          expect(find.text(localized.watchVideoFor24hAction), findsNothing);
+          _assertNoOverflowAndNoEmojis(tester);
+
+          await tester.tap(find.text(localized.closeAction));
+          await tester.pump();
+          await tester.pump(const Duration(milliseconds: 250));
+          expect(find.byType(ProUnlockSheet), findsNothing);
+
+          await tester.ensureVisible(find.byTooltip(localized.exportAction));
+          await tester.tap(find.byTooltip(localized.exportAction));
+          await tester.pump();
+          await tester.pump(const Duration(milliseconds: 250));
+
+          expect(find.byType(ExportSheet), findsOneWidget);
+          expect(find.text(localized.resolution720p), findsOneWidget);
+          expect(find.text(localized.resolution1080p), findsOneWidget);
+          expect(find.text(localized.resolution720pFree), findsNothing);
+          expect(find.text(localized.resolution1080pPro), findsNothing);
+          _assertNoOverflowAndNoEmojis(tester);
+
+          await tester.tap(find.text(localized.resolution1080p));
+          await tester.pump();
+          await tester.pump(const Duration(milliseconds: 250));
+
+          expect(find.byType(ProUnlockSheet), findsNothing);
+          expect(
+            env.container.read(videoExportProvider).resolution,
+            VideoExportResolution.fullHd1080p,
+          );
 
           await _teardownWidgetTree(tester);
         },

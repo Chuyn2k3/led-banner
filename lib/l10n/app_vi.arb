@@ -106,5 +106,10 @@
   "iapUnavailableError": "Mua hàng trong ứng dụng hiện không khả dụng",
   "iapPurchaseFailedError": "Không thể hoàn tất giao dịch",
   "restoreNotFoundNotice": "Không tìm thấy giao dịch Pro trước đó",
-  "closeAction": "Đóng"
+  "closeAction": "Đóng",
+  "earlyAccessBadge": "Miễn phí sớm",
+  "proComingSoonTitle": "Gói Pro sắp ra mắt",
+  "proComingSoonBody": "Toàn bộ hiệu ứng LED, Nhịp nhạc, Đồng bộ nhiều máy, lưu không giới hạn và xuất video 1080p sạch đang mở miễn phí giai đoạn ra mắt. Gói Pro sẽ sớm ra mắt.",
+  "resolution720p": "720p 60fps",
+  "resolution1080p": "1080p 60fps Sạch"
 }

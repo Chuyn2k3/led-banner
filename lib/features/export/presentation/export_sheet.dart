@@ -92,6 +92,7 @@ class _ExportSheetState extends ConsumerState<ExportSheet> {
     final exportState = ref.watch(videoExportProvider);
     final exportNotifier = ref.read(videoExportProvider.notifier);
     final isPro = ref.watch(isProEntitledProvider);
+    final isMonetizationEnabled = ref.watch(isMonetizationEnabledProvider);
     final selectedResolution =
         isPro ? exportState.resolution : VideoExportResolution.hd720p;
     final activeFailure = _shareFailure ?? exportState.failure;
@@ -112,6 +113,7 @@ class _ExportSheetState extends ConsumerState<ExportSheet> {
               exportState: exportState,
               selectedResolution: selectedResolution,
               isPro: isPro,
+              isMonetizationEnabled: isMonetizationEnabled,
               isSharing: _isSharing,
               failureMessage: failureMessage,
               onClose: () => Navigator.of(context).pop(),
@@ -144,6 +146,7 @@ class _ExportSheetBody extends StatelessWidget {
     required this.exportState,
     required this.selectedResolution,
     required this.isPro,
+    required this.isMonetizationEnabled,
     required this.isSharing,
     required this.failureMessage,
     required this.onClose,
@@ -157,6 +160,7 @@ class _ExportSheetBody extends StatelessWidget {
   final VideoExportState exportState;
   final VideoExportResolution selectedResolution;
   final bool isPro;
+  final bool isMonetizationEnabled;
   final bool isSharing;
   final String? failureMessage;
   final VoidCallback onClose;
@@ -181,13 +185,17 @@ class _ExportSheetBody extends StatelessWidget {
         const SizedBox(height: StudioTokens.spaceSm),
         if (!isExporting) ...[
           _ResolutionTile(
-            label: l10n.resolution720pFree,
+            label: isMonetizationEnabled
+                ? l10n.resolution720pFree
+                : l10n.resolution720p,
             isSelected: selectedResolution == VideoExportResolution.hd720p,
             onTap: onSelect720p,
           ),
           const SizedBox(height: StudioTokens.spaceXs),
           _ResolutionTile(
-            label: l10n.resolution1080pPro,
+            label: isMonetizationEnabled
+                ? l10n.resolution1080pPro
+                : l10n.resolution1080p,
             trailingBadge: isPro ? null : l10n.proBadge,
             isSelected: selectedResolution == VideoExportResolution.fullHd1080p,
             onTap: onSelect1080p,

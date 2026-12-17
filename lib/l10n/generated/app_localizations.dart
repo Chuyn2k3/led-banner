@@ -739,6 +739,36 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Close'**
   String get closeAction;
+
+  /// No description provided for @earlyAccessBadge.
+  ///
+  /// In en, this message translates to:
+  /// **'Early Access'**
+  String get earlyAccessBadge;
+
+  /// No description provided for @proComingSoonTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Pro Coming Soon'**
+  String get proComingSoonTitle;
+
+  /// No description provided for @proComingSoonBody.
+  ///
+  /// In en, this message translates to:
+  /// **'All LED surfaces, Beat Reactive, Crowd-Sync, unlimited presets, and clean 1080p export are unlocked free during early access.'**
+  String get proComingSoonBody;
+
+  /// No description provided for @resolution720p.
+  ///
+  /// In en, this message translates to:
+  /// **'720p 60fps'**
+  String get resolution720p;
+
+  /// No description provided for @resolution1080p.
+  ///
+  /// In en, this message translates to:
+  /// **'1080p 60fps Clean'**
+  String get resolution1080p;
 }
 
 class _AppLocalizationsDelegate

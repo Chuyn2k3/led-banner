@@ -175,5 +175,10 @@
   "iapUnavailableError": "In-app purchases unavailable right now",
   "iapPurchaseFailedError": "Purchase could not be completed",
   "restoreNotFoundNotice": "No previous Pro purchase found",
-  "closeAction": "Close"
+  "closeAction": "Close",
+  "earlyAccessBadge": "Early Access",
+  "proComingSoonTitle": "Pro Coming Soon",
+  "proComingSoonBody": "All LED surfaces, Beat Reactive, Crowd-Sync, unlimited presets, and clean 1080p export are unlocked free during early access.",
+  "resolution720p": "720p 60fps",
+  "resolution1080p": "1080p 60fps Clean"
 }

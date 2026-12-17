@@ -609,5 +609,39 @@ void main() {
         expect(adGateway.isInitialized, isFalse);
       },
     );
+
+    test(
+      'isMonetizationEnabledProvider == false unlocks Pro for Free DB row and makes zero IAP or Ad SDK calls',
+      () async {
+        final freeLaunchContainer = ProviderContainer(
+          overrides: [
+            isMonetizationEnabledProvider.overrideWithValue(false),
+            entitlementRepositoryProvider.overrideWithValue(repo),
+            iapGatewayProvider.overrideWithValue(iapGateway),
+            adGatewayProvider.overrideWithValue(adGateway),
+            clockProvider.overrideWithValue(clock),
+          ],
+        );
+        addTearDown(freeLaunchContainer.dispose);
+
+        final persisted = await repo.readEntitlement();
+        expect(persisted.isLifetimePro, isFalse);
+        expect(persisted.rewardedExpiresAtUtcMs, 0);
+        expect(
+          freeLaunchContainer.read(isMonetizationEnabledProvider),
+          isFalse,
+        );
+        expect(freeLaunchContainer.read(isProEntitledProvider), isTrue);
+
+        final notifier = freeLaunchContainer.read(entitlementProvider.notifier);
+        await notifier.initializeAndRestore();
+        await notifier.preloadRewardedAdIfEligible();
+
+        expect(iapGateway.restoreCallCount, 0);
+        expect(adGateway.initializeCallCount, 0);
+        expect(adGateway.preloadCallCount, 0);
+        expect(adGateway.isInitialized, isFalse);
+      },
+    );
   });
 }

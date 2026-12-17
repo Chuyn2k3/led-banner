@@ -353,4 +353,20 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get closeAction => 'Close';
+
+  @override
+  String get earlyAccessBadge => 'Early Access';
+
+  @override
+  String get proComingSoonTitle => 'Pro Coming Soon';
+
+  @override
+  String get proComingSoonBody =>
+      'All LED surfaces, Beat Reactive, Crowd-Sync, unlimited presets, and clean 1080p export are unlocked free during early access.';
+
+  @override
+  String get resolution720p => '720p 60fps';
+
+  @override
+  String get resolution1080p => '1080p 60fps Clean';
 }

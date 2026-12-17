@@ -83,6 +83,7 @@ class _ProUnlockSheetState extends ConsumerState<ProUnlockSheet> {
     final entitlement = ref.watch(entitlementProvider);
     final isPro = ref.watch(isProEntitledProvider);
     final isDebugPro = ref.watch(debugUnlockAllProProvider);
+    final isMonetizationEnabled = ref.watch(isMonetizationEnabledProvider);
     final failure = entitlement.failure;
     final failureText =
         failure != null ? _localizeFailure(l10n, failure) : _transientNotice;
@@ -101,6 +102,7 @@ class _ProUnlockSheetState extends ConsumerState<ProUnlockSheet> {
               entitlement: entitlement,
               isPro: isPro,
               isDebugPro: isDebugPro,
+              isMonetizationEnabled: isMonetizationEnabled,
               statusMessage: failureText,
               isErrorMessage: failure != null,
               onClose: () => Navigator.of(context).pop(),
@@ -130,6 +132,7 @@ class _ProSheetBody extends StatelessWidget {
     required this.entitlement,
     required this.isPro,
     required this.isDebugPro,
+    required this.isMonetizationEnabled,
     required this.statusMessage,
     required this.isErrorMessage,
     required this.onClose,
@@ -141,6 +144,7 @@ class _ProSheetBody extends StatelessWidget {
   final EntitlementViewState entitlement;
   final bool isPro;
   final bool isDebugPro;
+  final bool isMonetizationEnabled;
   final String? statusMessage;
   final bool isErrorMessage;
   final VoidCallback onClose;
@@ -150,6 +154,10 @@ class _ProSheetBody extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    if (!isMonetizationEnabled) {
+      return _EarlyAccessSheetBody(onClose: onClose);
+    }
+
     final l10n = AppLocalizations.of(context);
     final activeBadge = (entitlement.isLifetimePro || isDebugPro)
         ? l10n.proActiveBadge
@@ -215,6 +223,128 @@ class _ProSheetBody extends StatelessWidget {
           const Center(child: CupertinoActivityIndicator()),
         ],
       ],
+    );
+  }
+}
+
+class _EarlyAccessSheetBody extends StatelessWidget {
+  const _EarlyAccessSheetBody({required this.onClose});
+
+  final VoidCallback onClose;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const _SheetDragHandle(),
+        const SizedBox(height: StudioTokens.spaceSm),
+        _ProHeader(title: l10n.proComingSoonTitle, onClose: onClose),
+        const SizedBox(height: StudioTokens.spaceSm),
+        _ProStatusBanner(
+          icon: CupertinoIcons.checkmark_seal_fill,
+          label: l10n.earlyAccessBadge,
+          isAccent: true,
+        ),
+        const SizedBox(height: StudioTokens.spaceSm),
+        _EarlyAccessBodyCard(body: l10n.proComingSoonBody),
+        const SizedBox(height: StudioTokens.spaceMd),
+        _EarlyAccessPrimaryButton(
+          label: l10n.closeAction,
+          onPressed: onClose,
+        ),
+      ],
+    );
+  }
+}
+
+class _EarlyAccessBodyCard extends StatelessWidget {
+  const _EarlyAccessBodyCard({required this.body});
+
+  final String body;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = StudioThemeExtension.of(context);
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: theme.surfaceControl,
+        borderRadius: StudioTokens.radiusMd,
+        border: Border.all(color: theme.borderHairline),
+      ),
+      child: Padding(
+        padding: const EdgeInsetsDirectional.all(StudioTokens.spaceMd),
+        child: Text(
+          body,
+          style: TextStyle(
+            color: theme.textPrimary,
+            fontSize: 14,
+            height: 1.45,
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _EarlyAccessPrimaryButton extends StatelessWidget {
+  const _EarlyAccessPrimaryButton({
+    required this.label,
+    required this.onPressed,
+  });
+
+  final String label;
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = StudioThemeExtension.of(context);
+    return Semantics(
+      button: true,
+      label: label,
+      child: DecoratedBox(
+        decoration: const BoxDecoration(
+          borderRadius: StudioTokens.radiusPill,
+          boxShadow: StudioTokens.primaryGlowShadows,
+        ),
+        child: Material(
+          color: theme.actionPrimaryBg,
+          shape: const RoundedRectangleBorder(
+            borderRadius: StudioTokens.radiusPill,
+          ),
+          child: InkWell(
+            borderRadius: StudioTokens.radiusPill,
+            onTap: onPressed,
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(
+                minWidth: StudioTokens.minTapTarget,
+                minHeight: StudioTokens.minTapTarget,
+              ),
+              child: Padding(
+                padding: const EdgeInsetsDirectional.symmetric(
+                  horizontal: StudioTokens.spaceMd,
+                  vertical: StudioTokens.spaceSm,
+                ),
+                child: ExcludeSemantics(
+                  child: Center(
+                    child: Text(
+                      label,
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                        color: theme.actionPrimaryFg,
+                        fontSize: 14,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
     );
   }
 }

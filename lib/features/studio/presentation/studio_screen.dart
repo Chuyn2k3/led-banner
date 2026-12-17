@@ -119,6 +119,7 @@ class _StudioScreenState extends ConsumerState<StudioScreen> {
     final isLifetimePro =
         ref.watch(entitlementProvider.select((e) => e.isLifetimePro));
     final isDebugPro = ref.watch(debugUnlockAllProProvider);
+    final isMonetizationEnabled = ref.watch(isMonetizationEnabledProvider);
     final isPro = ref.watch(isProEntitledProvider);
     final notifier = ref.read(bannerSessionProvider.notifier);
     final syncTiming = syncSummary.isCalibrated
@@ -141,6 +142,7 @@ class _StudioScreenState extends ConsumerState<StudioScreen> {
         isPro: isPro,
         isLifetimePro: isLifetimePro,
         isDebugPro: isDebugPro,
+        isMonetizationEnabled: isMonetizationEnabled,
         textController: _textController,
         onTextChanged: notifier.updateActiveCueText,
         onClearText: () {
@@ -181,6 +183,7 @@ class _StudioScrollBody extends StatelessWidget {
     required this.isPro,
     required this.isLifetimePro,
     required this.isDebugPro,
+    required this.isMonetizationEnabled,
     required this.textController,
     required this.onTextChanged,
     required this.onClearText,
@@ -206,6 +209,7 @@ class _StudioScrollBody extends StatelessWidget {
   final bool isPro;
   final bool isLifetimePro;
   final bool isDebugPro;
+  final bool isMonetizationEnabled;
   final TextEditingController textController;
   final ValueChanged<String> onTextChanged;
   final VoidCallback onClearText;
@@ -237,6 +241,7 @@ class _StudioScrollBody extends StatelessWidget {
                   isPro: isPro,
                   isLifetimePro: isLifetimePro,
                   isDebugPro: isDebugPro,
+                  isMonetizationEnabled: isMonetizationEnabled,
                   onOpenPresets: onOpenPresets,
                   onOpenExport: onOpenExport,
                   onOpenPro: onOpenPro,
@@ -295,6 +300,7 @@ class _StudioHeader extends StatelessWidget {
     required this.isPro,
     required this.isLifetimePro,
     required this.isDebugPro,
+    required this.isMonetizationEnabled,
     required this.onOpenPresets,
     required this.onOpenExport,
     required this.onOpenPro,
@@ -305,6 +311,7 @@ class _StudioHeader extends StatelessWidget {
   final bool isPro;
   final bool isLifetimePro;
   final bool isDebugPro;
+  final bool isMonetizationEnabled;
   final VoidCallback onOpenPresets;
   final VoidCallback onOpenExport;
   final VoidCallback onOpenPro;
@@ -313,9 +320,11 @@ class _StudioHeader extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = StudioThemeExtension.of(context);
     final l10n = AppLocalizations.of(context);
-    final proLabel = (isLifetimePro || isDebugPro)
-        ? l10n.proActiveBadge
-        : (isPro ? l10n.pro24hActiveBadge : l10n.proBadge);
+    final proLabel = !isMonetizationEnabled
+        ? l10n.earlyAccessBadge
+        : ((isLifetimePro || isDebugPro)
+            ? l10n.proActiveBadge
+            : (isPro ? l10n.pro24hActiveBadge : l10n.proBadge));
 
     return SizedBox(
       width: double.infinity,

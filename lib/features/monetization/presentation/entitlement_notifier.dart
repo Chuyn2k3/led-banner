@@ -115,7 +115,7 @@ class EntitlementNotifier extends Notifier<EntitlementViewState> {
   }
 
   Future<void> initializeAndRestore({bool preloadAd = true}) async {
-    if (_isDisposed) return;
+    if (_isDisposed || !ref.read(isMonetizationEnabledProvider)) return;
 
     final inFlight = _pendingInit;
     if (inFlight != null) {
@@ -183,6 +183,7 @@ class EntitlementNotifier extends Notifier<EntitlementViewState> {
 
   Future<void> preloadRewardedAdIfEligible() async {
     if (_isDisposed ||
+        !ref.read(isMonetizationEnabledProvider) ||
         state.isLifetimePro ||
         ref.read(debugUnlockAllProProvider)) {
       return;
@@ -364,6 +365,12 @@ class EntitlementNotifier extends Notifier<EntitlementViewState> {
   }
 }
 
+/// Whether paid monetization (IAP paywalls & rewarded ads) is enabled.
+///
+/// Defaults to `true` so unit/widget tests verify paywall/IAP gates unless
+/// overridden; `bootstrap()` sets it from `LED_STUDIO_ENABLE_MONETIZATION`.
+final isMonetizationEnabledProvider = Provider<bool>((ref) => true);
+
 /// Whether debug mode automatically unlocks all Pro features for testing.
 ///
 /// Defaults to `false` so unit/widget tests remain deterministic unless
@@ -376,7 +383,8 @@ final entitlementProvider =
 );
 
 final isProEntitledProvider = Provider<bool>((ref) {
-  if (ref.watch(debugUnlockAllProProvider)) {
+  if (!ref.watch(isMonetizationEnabledProvider) ||
+      ref.watch(debugUnlockAllProProvider)) {
     return true;
   }
   final state = ref.watch(entitlementProvider);
