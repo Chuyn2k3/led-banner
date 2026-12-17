@@ -36,13 +36,27 @@ class _OpticalLedViewState extends State<OpticalLedView>
   @override
   void initState() {
     super.initState();
-    _ticker = createTicker(_onTick)..start();
+    _ticker = createTicker(_onTick);
+    if (widget.config.scrollDirection != ScrollDirection.staticCenter) {
+      unawaited(_ticker.start());
+    }
     unawaited(_rerasterizeIfNeeded());
   }
 
   @override
   void didUpdateWidget(covariant OpticalLedView oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (widget.config.scrollDirection == ScrollDirection.staticCenter) {
+      if (_ticker.isActive) {
+        _ticker.stop();
+        _lastElapsed = Duration.zero;
+        _scrollDp = 0;
+      }
+    } else if (!_ticker.isActive) {
+      _lastElapsed = Duration.zero;
+      unawaited(_ticker.start());
+    }
+
     final oldMetrics = SmartDistanceCalculator.resolve(oldWidget.config);
     final newMetrics = SmartDistanceCalculator.resolve(widget.config);
     if (oldWidget.config.activeText != widget.config.activeText ||

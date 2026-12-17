@@ -97,5 +97,49 @@ void main() {
         );
       }
     });
+
+    testWidgets(
+        'ScrollDirection.staticCenter settles cleanly with pumpAndSettle', (
+      tester,
+    ) async {
+      final bundle = await ShaderBundle.load();
+
+      Widget buildApp(ScrollDirection direction) {
+        return MaterialApp(
+          theme: buildStudioDarkTheme(),
+          localizationsDelegates: const [
+            AppLocalizations.delegate,
+            GlobalMaterialLocalizations.delegate,
+            GlobalWidgetsLocalizations.delegate,
+            GlobalCupertinoLocalizations.delegate,
+          ],
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: Scaffold(
+            body: SizedBox(
+              width: 320,
+              height: 180,
+              child: OpticalLedView(
+                config: BannerConfig.initial().copyWith(
+                  cues: const [CueItem(id: '1', text: 'STATIC HOLD')],
+                  scrollDirection: direction,
+                ),
+                shaderBundle: bundle,
+              ),
+            ),
+          ),
+        );
+      }
+
+      await tester.pumpWidget(buildApp(ScrollDirection.staticCenter));
+      await tester.pumpAndSettle();
+      expect(find.bySemanticsLabel(RegExp('STATIC HOLD')), findsOneWidget);
+
+      await tester.pumpWidget(buildApp(ScrollDirection.left));
+      await tester.pump(const Duration(milliseconds: 32));
+
+      await tester.pumpWidget(buildApp(ScrollDirection.staticCenter));
+      await tester.pumpAndSettle();
+      expect(find.bySemanticsLabel(RegExp('STATIC HOLD')), findsOneWidget);
+    });
   });
 }
