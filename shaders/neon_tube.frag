@@ -9,7 +9,6 @@ uniform float uMirrorX;
 uniform vec4 uPrimaryColor;
 uniform vec4 uSecondaryColor;
 uniform vec4 uBgColor;
-uniform float uExtraParam;
 uniform vec2 uTexSize;
 uniform sampler2D uGlyphTex;
 
@@ -46,5 +45,5 @@ void main() {
   vec3 gasColor = mix(uPrimaryColor.rgb, uSecondaryColor.rgb, t * 0.5);
   vec3 hotCore = vec3(1.0) * smoothstep(0.45, 0.9, center);
   vec3 neon = gasColor * (center * 1.1 + halo * (0.75 + 0.65 * uBeatLevel)) + hotCore * 0.65;
-  fragColor = vec4(uBgColor.rgb + neon + uExtraParam * 0.0, 1.0);
+  fragColor = vec4(uBgColor.rgb + neon, 1.0);
 }

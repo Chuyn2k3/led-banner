@@ -795,5 +795,36 @@ void main() {
         expect(bytes.length, 1280 * 720 * 4);
       },
     );
+
+    test(
+      'binds shader uniforms without RangeError across all 4 LedSurfaceType shaders',
+      () async {
+        final shaders = await ShaderBundle.load();
+        const renderer = SystemOffscreenFrameRenderer();
+
+        for (final surface in LedSurfaceType.values) {
+          for (final dotShape in DotMaskShape.values) {
+            if (surface != LedSurfaceType.dotMask &&
+                dotShape != DotMaskShape.diamond) {
+              continue;
+            }
+            final config = BannerConfig.initial().copyWith(
+              cues: const <CueItem>[CueItem(id: '1', text: 'UNIFORM TEST')],
+              surfaceType: surface,
+              dotMaskShape: dotShape,
+              isMirrored: true,
+            );
+            final bytes = await renderer.renderFrame(
+              config: config,
+              shaders: shaders,
+              resolution: VideoExportResolution.hd720p,
+              elapsedSeconds: 0.1,
+              includeWatermark: true,
+            );
+            expect(bytes.length, 1280 * 720 * 4);
+          }
+        }
+      },
+    );
   });
 }

@@ -9,8 +9,8 @@ uniform float uMirrorX;
 uniform vec4 uPrimaryColor;
 uniform vec4 uSecondaryColor;
 uniform vec4 uBgColor;
-uniform float uExtraParam;
 uniform vec2 uTexSize;
+uniform float uExtraParam;
 uniform sampler2D uGlyphTex;
 
 out vec4 fragColor;

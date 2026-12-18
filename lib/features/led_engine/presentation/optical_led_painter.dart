@@ -133,10 +133,14 @@ final class OpticalLedPainter extends CustomPainter {
       ..setFloat(16, scene.backgroundColor.green / 255.0)
       ..setFloat(17, scene.backgroundColor.blue / 255.0)
       ..setFloat(18, scene.backgroundColor.alpha / 255.0)
-      ..setFloat(19, _extraParam())
-      ..setFloat(20, image.width.toDouble())
-      ..setFloat(21, image.height.toDouble())
+      ..setFloat(19, image.width.toDouble())
+      ..setFloat(20, image.height.toDouble())
       ..setImageSampler(0, image);
+
+    if (scene.surfaceType == LedSurfaceType.splitFlap ||
+        scene.surfaceType == LedSurfaceType.dotMask) {
+      shader.setFloat(21, _extraParam());
+    }
 
     _shaderPaint.shader = shader;
     canvas.drawRect(rect, _shaderPaint);

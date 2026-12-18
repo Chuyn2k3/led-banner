@@ -9,7 +9,6 @@ uniform float uMirrorX;
 uniform vec4 uPrimaryColor;
 uniform vec4 uSecondaryColor;
 uniform vec4 uBgColor;
-uniform float uExtraParam;
 uniform vec2 uTexSize;
 uniform sampler2D uGlyphTex;
 
@@ -47,6 +46,6 @@ void main() {
   float bloom = g * g * g * (0.45 + 0.55 * uBeatLevel);
 
   vec3 litColor = ledTint * (diodeCore + bloom) * (1.0 + 0.35 * uBeatLevel);
-  vec3 baseColor = uBgColor.rgb + uExtraParam * 0.0;
+  vec3 baseColor = uBgColor.rgb;
   fragColor = vec4(mix(baseColor, litColor, mask), 1.0);
 }

@@ -3,6 +3,7 @@ import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:led_banner_studio/features/led_engine/domain/banner_config.dart';
 import 'package:led_banner_studio/features/led_engine/presentation/optical_led_view.dart';
+import 'package:led_banner_studio/features/led_engine/rendering/glyph_matrix_rasterizer.dart';
 import 'package:led_banner_studio/features/led_engine/rendering/shader_bundle.dart';
 import 'package:led_banner_studio/l10n/generated/app_localizations.dart';
 import 'package:led_banner_studio/theme/studio_theme_extension.dart';
@@ -209,6 +210,62 @@ void main() {
         await tester.pumpWidget(const SizedBox.shrink());
         await tester.pumpAndSettle();
         expect(tester.takeException(), isNull);
+      },
+    );
+
+    testWidgets(
+      'paints real rasterized glyph image with FragmentShader across all 4 surfaces without exceptions',
+      (tester) async {
+        final bundle = await ShaderBundle.load();
+        final strip = await tester.runAsync(
+          () => GlyphMatrixRasterizer.rasterize(
+            text: 'SHADER UNIFORM CHECK',
+            matrixRows: 20,
+            fontWeight: FontWeight.w800,
+          ),
+        );
+        addTearDown(() => strip?.dispose());
+        expect(strip, isNotNull);
+
+        for (final surface in LedSurfaceType.values) {
+          final config = BannerConfig.initial().copyWith(
+            cues: const [CueItem(id: '1', text: 'SHADER UNIFORM CHECK')],
+            surfaceType: surface,
+            dotMaskShape: DotMaskShape.star,
+          );
+
+          await tester.pumpWidget(
+            MaterialApp(
+              theme: buildStudioDarkTheme(),
+              localizationsDelegates: const [
+                AppLocalizations.delegate,
+                GlobalMaterialLocalizations.delegate,
+                GlobalWidgetsLocalizations.delegate,
+                GlobalCupertinoLocalizations.delegate,
+              ],
+              supportedLocales: AppLocalizations.supportedLocales,
+              home: Scaffold(
+                body: SizedBox(
+                  width: 320,
+                  height: 180,
+                  child: OpticalLedView(
+                    config: config,
+                    shaderBundle: bundle,
+                    beatLevel: 0.65,
+                  ),
+                ),
+              ),
+            ),
+          );
+
+          // Allow async glyph rasterization inside OpticalLedView to finish
+          // so paint() executes the FragmentShader path instead of fallback.
+          await tester.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 80)),
+          );
+          await tester.pump(const Duration(milliseconds: 32));
+          expect(tester.takeException(), isNull);
+        }
       },
     );
   });
