@@ -51,5 +51,7 @@
 	<string>Led Banner Studio uses Bluetooth Low Energy to synchronize banner clocks and playback offline with nearby devices during Crowd-Sync sessions.</string>
 	<key>NSCameraUsageDescription</key>
 	<string>Led Banner Studio uses your camera to scan the Host device's Crowd-Sync QR code so you can join synchronized sessions without an internet connection.</string>
+	<key>ITSAppUsesNonExemptEncryption</key>
+	<false/>
 </dict>
 </plist>

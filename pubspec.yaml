@@ -1,7 +1,7 @@
 name: led_banner_studio
 description: Clean iOS Dark Studio LED Banner with 120fps Optical Shaders.
 publish_to: "none"
-version: 0.1.0+1
+version: 1.0.0+1
 
 environment:
   sdk: ^3.5.0
