@@ -1,0 +1,78 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>LED Studio — Scrolling LED Banner</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      --bg: #0A0B0F;
+      --card: #161820;
+      --border: rgba(255, 255, 255, 0.11);
+      --text: #F5F5F7;
+      --muted: #9498A6;
+      --accent: #00E5FF;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      padding: 48px 16px;
+      background: var(--bg);
+      color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, sans-serif;
+      line-height: 1.6;
+      display: flex;
+      justify-content: center;
+    }
+    main {
+      width: 100%;
+      max-width: 620px;
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 24px;
+      padding: 32px 28px;
+    }
+    h1 {
+      margin: 0 0 8px;
+      font-size: 28px;
+      letter-spacing: -0.02em;
+    }
+    p {
+      color: var(--muted);
+      margin: 0 0 24px;
+    }
+    .links {
+      display: flex;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+    a {
+      display: inline-block;
+      padding: 10px 18px;
+      border-radius: 999px;
+      font-weight: 700;
+      font-size: 14px;
+      text-decoration: none;
+    }
+    a.primary {
+      background: var(--accent);
+      color: #04070B;
+    }
+    a.secondary {
+      border: 1px solid var(--border);
+      color: var(--text);
+    }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>LED Studio</h1>
+    <p>High-contrast RGB Matrix scrolling LED banner for iPhone and iPad — 100% offline, zero tracking, zero ads.</p>
+    <div class="links">
+      <a class="primary" href="./privacy-policy.html">Privacy Policy</a>
+      <a class="secondary" href="./support.html">Support &amp; FAQ</a>
+    </div>
+  </main>
+</body>
+</html>
