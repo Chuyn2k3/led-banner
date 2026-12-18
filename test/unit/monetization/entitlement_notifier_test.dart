@@ -643,5 +643,36 @@ void main() {
         expect(adGateway.isInitialized, isFalse);
       },
     );
+
+    test(
+      'isFreeOnlyEditionProvider == true forces isProEntitledProvider == false even when monetization is disabled, with zero IAP or Ad SDK calls',
+      () async {
+        final freeOnlyContainer = ProviderContainer(
+          overrides: [
+            isFreeOnlyEditionProvider.overrideWithValue(true),
+            isMonetizationEnabledProvider.overrideWithValue(false),
+            entitlementRepositoryProvider.overrideWithValue(repo),
+            iapGatewayProvider.overrideWithValue(iapGateway),
+            adGatewayProvider.overrideWithValue(adGateway),
+            clockProvider.overrideWithValue(clock),
+          ],
+        );
+        addTearDown(freeOnlyContainer.dispose);
+
+        expect(freeOnlyContainer.read(isFreeOnlyEditionProvider), isTrue);
+        expect(freeOnlyContainer.read(isMonetizationEnabledProvider), isFalse);
+        expect(freeOnlyContainer.read(isProEntitledProvider), isFalse);
+
+        final notifier = freeOnlyContainer.read(entitlementProvider.notifier);
+        await notifier.initializeAndRestore();
+        await notifier.preloadRewardedAdIfEligible();
+
+        expect(freeOnlyContainer.read(isProEntitledProvider), isFalse);
+        expect(iapGateway.restoreCallCount, 0);
+        expect(adGateway.initializeCallCount, 0);
+        expect(adGateway.preloadCallCount, 0);
+        expect(adGateway.isInitialized, isFalse);
+      },
+    );
   });
 }

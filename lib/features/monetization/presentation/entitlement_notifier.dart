@@ -115,7 +115,11 @@ class EntitlementNotifier extends Notifier<EntitlementViewState> {
   }
 
   Future<void> initializeAndRestore({bool preloadAd = true}) async {
-    if (_isDisposed || !ref.read(isMonetizationEnabledProvider)) return;
+    if (_isDisposed ||
+        !ref.read(isMonetizationEnabledProvider) ||
+        ref.read(isFreeOnlyEditionProvider)) {
+      return;
+    }
 
     final inFlight = _pendingInit;
     if (inFlight != null) {
@@ -184,6 +188,7 @@ class EntitlementNotifier extends Notifier<EntitlementViewState> {
   Future<void> preloadRewardedAdIfEligible() async {
     if (_isDisposed ||
         !ref.read(isMonetizationEnabledProvider) ||
+        ref.read(isFreeOnlyEditionProvider) ||
         state.isLifetimePro ||
         ref.read(debugUnlockAllProProvider)) {
       return;
@@ -365,6 +370,13 @@ class EntitlementNotifier extends Notifier<EntitlementViewState> {
   }
 }
 
+/// Whether this build ships as a Free-Only edition with Pro UI hidden.
+///
+/// Defaults to `false` so unit/widget tests verify Pro/paywall flows unless
+/// overridden; `bootstrap()` defaults it to `true` on iOS when monetization
+/// is disabled (`LED_STUDIO_ENABLE_MONETIZATION=false`).
+final isFreeOnlyEditionProvider = Provider<bool>((ref) => false);
+
 /// Whether paid monetization (IAP paywalls & rewarded ads) is enabled.
 ///
 /// Defaults to `true` so unit/widget tests verify paywall/IAP gates unless
@@ -374,7 +386,8 @@ final isMonetizationEnabledProvider = Provider<bool>((ref) => true);
 /// Whether debug mode automatically unlocks all Pro features for testing.
 ///
 /// Defaults to `false` so unit/widget tests remain deterministic unless
-/// overridden; `bootstrap()` sets it to `kDebugMode && !forceFreeGates`.
+/// overridden; `bootstrap()` sets it to
+/// `kDebugMode && !forceFreeGates && !isFreeOnlyEdition`.
 final debugUnlockAllProProvider = Provider<bool>((ref) => false);
 
 final entitlementProvider =
@@ -383,6 +396,9 @@ final entitlementProvider =
 );
 
 final isProEntitledProvider = Provider<bool>((ref) {
+  if (ref.watch(isFreeOnlyEditionProvider)) {
+    return false;
+  }
   if (!ref.watch(isMonetizationEnabledProvider) ||
       ref.watch(debugUnlockAllProProvider)) {
     return true;

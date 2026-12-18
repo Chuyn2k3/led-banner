@@ -876,4 +876,152 @@ void main() {
       );
     }
   });
+
+  group('iOS Free-Only Edition Mode', () {
+    for (final (Locale locale, AppLocalizations localized) in <(
+      Locale,
+      AppLocalizations,
+    )>[
+      (const Locale('en'), AppLocalizationsEn()),
+      (const Locale('vi'), AppLocalizationsVi()),
+    ]) {
+      testWidgets(
+        'hides all Pro UI, caps cues/presets, exports 720p only, and fits 320x568 with zero overflow/emojis for ${locale.languageCode}',
+        (tester) async {
+          tester.binding.platformDispatcher.localesTestValue = <Locale>[locale];
+          addTearDown(
+            tester.binding.platformDispatcher.clearLocalesTestValue,
+          );
+
+          final env = await _createPhase3Env(
+            tester,
+            preloadAd: true,
+            extraOverrides: [
+              isFreeOnlyEditionProvider.overrideWithValue(true),
+              isMonetizationEnabledProvider.overrideWithValue(false),
+            ],
+          );
+          await _pumpApp(
+            tester,
+            env.container,
+            logicalSize: const Size(320, 568),
+          );
+
+          expect(env.container.read(isProEntitledProvider), isFalse);
+          expect(env.iap.restoreCallCount, 0);
+          expect(env.ads.initializeCallCount, 0);
+          expect(env.ads.preloadCallCount, 0);
+
+          // Studio header & quick strip hide Pro / Early Access / Beat / Sync.
+          expect(find.text(localized.proBadge), findsNothing);
+          expect(find.text(localized.earlyAccessBadge), findsNothing);
+          expect(find.text(localized.beatToggle), findsNothing);
+          expect(find.text(localized.tabSync), findsNothing);
+          expect(find.text(localized.tabSurface), findsOneWidget);
+          expect(find.text(localized.tabCueList), findsOneWidget);
+
+          // Surface selector only exposes RGB Matrix.
+          expect(find.text(localized.surfaceRgbMatrix), findsOneWidget);
+          expect(find.text(localized.surfaceSplitFlap), findsNothing);
+          expect(find.text(localized.surfaceNeonTube), findsNothing);
+          expect(find.text(localized.surfaceDotMask), findsNothing);
+          _assertNoOverflowAndNoEmojis(tester);
+
+          // Cue list caps cleanly at 3 cues and hides Add Cue without modal.
+          await tester.ensureVisible(find.text(localized.tabCueList));
+          await tester.tap(find.text(localized.tabCueList));
+          await tester.pump();
+          await tester.pump(const Duration(milliseconds: 50));
+
+          await tester.ensureVisible(find.text(localized.addCueAction));
+          await tester.tap(find.text(localized.addCueAction));
+          await tester.pump();
+          await tester.ensureVisible(find.text(localized.addCueAction));
+          await tester.tap(find.text(localized.addCueAction));
+          await tester.pump();
+
+          expect(env.container.read(bannerSessionProvider).cues.length, 3);
+          expect(find.text(localized.addCueAction), findsNothing);
+          expect(find.byType(ProUnlockSheet), findsNothing);
+          _assertNoOverflowAndNoEmojis(tester);
+
+          // Presets sheet allows up to 5 saved banners; 6th shows inline limit
+          // without opening ProUnlockSheet, and Pro templates sanitize to free.
+          await tester.ensureVisible(find.byTooltip(localized.presetsAction));
+          await tester.tap(find.byTooltip(localized.presetsAction));
+          await tester.pump();
+          await tester.pump(const Duration(milliseconds: 250));
+          expect(find.byType(PresetsSheet), findsOneWidget);
+
+          await tester.tap(find.text(localized.savedTab));
+          await tester.pump();
+          await tester.pump(const Duration(milliseconds: 50));
+
+          for (var i = 1; i <= PresetRepository.freeMaxSavedBanners; i++) {
+            env.container
+                .read(bannerSessionProvider.notifier)
+                .updateActiveCueText('FREE $i');
+            await tester.pump();
+            await tester.tap(find.text(localized.saveCurrentAction));
+            await tester.pump();
+            await tester.pump(const Duration(milliseconds: 50));
+          }
+          env.container
+              .read(bannerSessionProvider.notifier)
+              .updateActiveCueText('FREE 6');
+          await tester.pump();
+          await tester.tap(find.text(localized.saveCurrentAction));
+          await tester.pump();
+          await tester.pump(const Duration(milliseconds: 100));
+
+          expect(find.byType(ProUnlockSheet), findsNothing);
+          expect(find.text(localized.freeLimitReached), findsOneWidget);
+          _assertNoOverflowAndNoEmojis(tester);
+
+          await tester.tap(find.text(localized.templatesTab));
+          await tester.pump();
+          await tester.pump(const Duration(milliseconds: 50));
+          await tester.tap(find.text(localized.templateConcertTitle));
+          await tester.pump();
+          await tester.pump(const Duration(milliseconds: 250));
+
+          final applied = env.container.read(bannerSessionProvider);
+          expect(applied.surfaceType, LedSurfaceType.rgbMatrix);
+          expect(applied.isBeatReactive, isFalse);
+
+          // ExportSheet only exposes 720p and renders 1280x720 with watermark.
+          await tester.ensureVisible(find.byTooltip(localized.exportAction));
+          await tester.tap(find.byTooltip(localized.exportAction));
+          await tester.pump();
+          await tester.pump(const Duration(milliseconds: 250));
+
+          expect(find.byType(ExportSheet), findsOneWidget);
+          expect(find.text(localized.resolution720p), findsOneWidget);
+          expect(find.text(localized.resolution1080p), findsNothing);
+          expect(find.text(localized.resolution1080pPro), findsNothing);
+          _assertNoOverflowAndNoEmojis(tester);
+
+          await tester.tap(find.text(localized.exportAction));
+          await tester.pump();
+          await tester.runAsync(() async {
+            while (env.container.read(videoExportProvider).phase ==
+                VideoExportPhase.exporting) {
+              await Future<void>.delayed(const Duration(milliseconds: 1));
+            }
+          });
+          await tester.pump();
+
+          expect(env.exportGateway.lastBeginArgs?['width'], 1280);
+          expect(env.exportGateway.lastBeginArgs?['height'], 720);
+          expect(env.renderer.calls, isNotEmpty);
+          for (final call in env.renderer.calls) {
+            expect(call.resolution, VideoExportResolution.hd720p);
+            expect(call.includeWatermark, isTrue);
+          }
+
+          await _teardownWidgetTree(tester);
+        },
+      );
+    }
+  });
 }

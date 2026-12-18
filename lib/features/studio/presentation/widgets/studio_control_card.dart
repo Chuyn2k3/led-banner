@@ -37,6 +37,11 @@ class _StudioControlCardState extends ConsumerState<StudioControlCard> {
     final theme = StudioThemeExtension.of(context);
     final l10n = AppLocalizations.of(context);
     final config = ref.watch(bannerSessionProvider);
+    final isFreeOnlyEdition = ref.watch(isFreeOnlyEditionProvider);
+    final effectiveTab =
+        (isFreeOnlyEdition && _activeTab == StudioDrawerTab.sync)
+            ? StudioDrawerTab.surface
+            : _activeTab;
 
     return DecoratedBox(
       decoration: BoxDecoration(
@@ -51,16 +56,16 @@ class _StudioControlCardState extends ConsumerState<StudioControlCard> {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             _StudioSegmentedBar(
-              activeTab: _activeTab,
+              activeTab: effectiveTab,
               tabs: [
                 (StudioDrawerTab.surface, l10n.tabSurface),
                 (StudioDrawerTab.cueList, l10n.tabCueList),
-                (StudioDrawerTab.sync, l10n.tabSync),
+                if (!isFreeOnlyEdition) (StudioDrawerTab.sync, l10n.tabSync),
               ],
               onChanged: (next) => setState(() => _activeTab = next),
             ),
             const SizedBox(height: StudioTokens.spaceMd),
-            switch (_activeTab) {
+            switch (effectiveTab) {
               StudioDrawerTab.surface => _SurfacePanel(config: config),
               StudioDrawerTab.cueList => _CueListPanel(
                   config: config,
@@ -184,6 +189,7 @@ class _SurfacePanel extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final notifier = ref.read(bannerSessionProvider.notifier);
     final isPro = ref.watch(isProEntitledProvider);
+    final isFreeOnlyEdition = ref.watch(isFreeOnlyEditionProvider);
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -192,6 +198,7 @@ class _SurfacePanel extends ConsumerWidget {
           surfaceType: config.surfaceType,
           dotMaskShape: config.dotMaskShape,
           isProEntitled: isPro,
+          isFreeOnlyEdition: isFreeOnlyEdition,
           onSelectSurface: notifier.setSurfaceType,
           onSelectDotShape: notifier.setDotMaskShape,
           onOpenProSheet: () => unawaited(showProUnlockSheet(context)),
@@ -222,6 +229,7 @@ class _SurfaceTypeSelector extends StatelessWidget {
     required this.surfaceType,
     required this.dotMaskShape,
     required this.isProEntitled,
+    required this.isFreeOnlyEdition,
     required this.onSelectSurface,
     required this.onSelectDotShape,
     required this.onOpenProSheet,
@@ -230,6 +238,7 @@ class _SurfaceTypeSelector extends StatelessWidget {
   final LedSurfaceType surfaceType;
   final DotMaskShape dotMaskShape;
   final bool isProEntitled;
+  final bool isFreeOnlyEdition;
   final ValueChanged<LedSurfaceType> onSelectSurface;
   final ValueChanged<DotMaskShape> onSelectDotShape;
   final VoidCallback onOpenProSheet;
@@ -239,9 +248,11 @@ class _SurfaceTypeSelector extends StatelessWidget {
     final l10n = AppLocalizations.of(context);
     final surfaces = [
       (LedSurfaceType.rgbMatrix, l10n.surfaceRgbMatrix, false),
-      (LedSurfaceType.splitFlap, l10n.surfaceSplitFlap, true),
-      (LedSurfaceType.neonTube, l10n.surfaceNeonTube, true),
-      (LedSurfaceType.dotMask, l10n.surfaceDotMask, true),
+      if (!isFreeOnlyEdition) ...[
+        (LedSurfaceType.splitFlap, l10n.surfaceSplitFlap, true),
+        (LedSurfaceType.neonTube, l10n.surfaceNeonTube, true),
+        (LedSurfaceType.dotMask, l10n.surfaceDotMask, true),
+      ],
     ];
 
     return Column(
@@ -267,7 +278,7 @@ class _SurfaceTypeSelector extends StatelessWidget {
               ),
           ],
         ),
-        if (surfaceType == LedSurfaceType.dotMask) ...[
+        if (!isFreeOnlyEdition && surfaceType == LedSurfaceType.dotMask) ...[
           const SizedBox(height: StudioTokens.spaceSm),
           Wrap(
             spacing: StudioTokens.spaceSm,
@@ -641,6 +652,8 @@ class _CueListPanel extends ConsumerWidget {
     final l10n = AppLocalizations.of(context);
     final notifier = ref.read(bannerSessionProvider.notifier);
     final isPro = ref.watch(isProEntitledProvider);
+    final isFreeOnlyEdition = ref.watch(isFreeOnlyEditionProvider);
+    final showAddCue = !isFreeOnlyEdition || config.cues.length < 3;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -660,32 +673,34 @@ class _CueListPanel extends ConsumerWidget {
               onCueSelected(ref.read(bannerSessionProvider).activeText);
             },
           ),
-        const SizedBox(height: StudioTokens.spaceXs),
-        OutlinedButton.icon(
-          style: OutlinedButton.styleFrom(
-            backgroundColor: theme.surfaceControl,
-            foregroundColor: theme.textPrimary,
-            side: BorderSide(color: theme.borderHairline),
-            shape: const RoundedRectangleBorder(
-              borderRadius: StudioTokens.radiusMd,
+        if (showAddCue) ...[
+          const SizedBox(height: StudioTokens.spaceXs),
+          OutlinedButton.icon(
+            style: OutlinedButton.styleFrom(
+              backgroundColor: theme.surfaceControl,
+              foregroundColor: theme.textPrimary,
+              side: BorderSide(color: theme.borderHairline),
+              shape: const RoundedRectangleBorder(
+                borderRadius: StudioTokens.radiusMd,
+              ),
+              minimumSize: const Size(
+                StudioTokens.minTapTarget,
+                StudioTokens.minTapTarget,
+              ),
             ),
-            minimumSize: const Size(
-              StudioTokens.minTapTarget,
-              StudioTokens.minTapTarget,
-            ),
+            onPressed: () {
+              if (config.cues.length >= 3 && !isPro) {
+                unawaited(showProUnlockSheet(context));
+                return;
+              }
+              notifier.addCue();
+              final updated = ref.read(bannerSessionProvider);
+              onCueSelected(updated.activeText);
+            },
+            icon: const Icon(CupertinoIcons.add, size: 16),
+            label: Text(l10n.addCueAction),
           ),
-          onPressed: () {
-            if (config.cues.length >= 3 && !isPro) {
-              unawaited(showProUnlockSheet(context));
-              return;
-            }
-            notifier.addCue();
-            final updated = ref.read(bannerSessionProvider);
-            onCueSelected(updated.activeText);
-          },
-          icon: const Icon(CupertinoIcons.add, size: 16),
-          label: Text(l10n.addCueAction),
-        ),
+        ],
       ],
     );
   }

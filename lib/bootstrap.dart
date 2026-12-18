@@ -50,31 +50,44 @@ Future<void> bootstrap() async {
   final displayGateway = SystemDisplayHardwareGateway();
   final inputGateway = SystemHardwareInputGateway();
   final audioBeatGateway = SystemAudioBeatGateway();
+  const forceFreeGates = bool.fromEnvironment(
+    'LED_STUDIO_FORCE_FREE_GATES',
+  );
+  const isMonetizationEnabled = bool.fromEnvironment(
+    'LED_STUDIO_ENABLE_MONETIZATION',
+  );
+  const featureTierOverride = String.fromEnvironment(
+    'LED_STUDIO_FEATURE_TIER',
+  );
+  final isFreeOnlyEdition = !isMonetizationEnabled &&
+      (featureTierOverride == 'free_only' ||
+          (featureTierOverride != 'full' &&
+              defaultTargetPlatform == TargetPlatform.iOS));
+  final debugUnlockAllPro = kDebugMode && !forceFreeGates && !isFreeOnlyEdition;
+
   final p2pSyncGateway = SystemP2pSyncGateway();
   final qrScannerGateway = SystemQrScannerGateway();
   // Align Dart's monotonic clock domain with the native BLE handler's boot
   // clock so BLE ping-pong timestamps and QR/playback timestamps are directly
-  // comparable. Falls back to a pure app-lifetime Stopwatch when unavailable.
-  final clockProbe = Stopwatch()..start();
-  final nativeMonoMs = await p2pSyncGateway.readNativeMonotonicClockMs();
-  final halfRttMs = clockProbe.elapsedMilliseconds ~/ 2;
-  final monotonicClock = StopwatchMonotonicClock(
-    baseOffsetMs: nativeMonoMs != null ? nativeMonoMs + halfRttMs : 0,
-  );
+  // comparable. Skip the BLE channel probe in Free-Only builds where sync is
+  // hidden, falling back to a pure app-lifetime Stopwatch.
+  final int baseOffsetMs;
+  if (isFreeOnlyEdition) {
+    baseOffsetMs = 0;
+  } else {
+    final clockProbe = Stopwatch()..start();
+    final nativeMonoMs = await p2pSyncGateway.readNativeMonotonicClockMs();
+    final halfRttMs = clockProbe.elapsedMilliseconds ~/ 2;
+    baseOffsetMs = nativeMonoMs != null ? nativeMonoMs + halfRttMs : 0;
+  }
+  final monotonicClock = StopwatchMonotonicClock(baseOffsetMs: baseOffsetMs);
   final iapGateway = SystemIapGateway();
   final adGateway = SystemAdGateway();
   final videoExportGateway = SystemVideoExportGateway();
 
-  const forceFreeGates = bool.fromEnvironment(
-    'LED_STUDIO_FORCE_FREE_GATES',
-  );
-  const debugUnlockAllPro = kDebugMode && !forceFreeGates;
-  const isMonetizationEnabled = bool.fromEnvironment(
-    'LED_STUDIO_ENABLE_MONETIZATION',
-  );
-
   final container = ProviderContainer(
     overrides: [
+      isFreeOnlyEditionProvider.overrideWithValue(isFreeOnlyEdition),
       isMonetizationEnabledProvider.overrideWithValue(isMonetizationEnabled),
       debugUnlockAllProProvider.overrideWithValue(debugUnlockAllPro),
       shaderBundleProvider.overrideWithValue(shaders),

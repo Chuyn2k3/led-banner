@@ -97,7 +97,9 @@ class _PresetsSheetState extends ConsumerState<PresetsSheet> {
         break;
       case Err(failure: FreeBannerLimitReached()):
         setState(() => _statusError = l10n.freeLimitReached);
-        await showProUnlockSheet(context);
+        if (!ref.read(isFreeOnlyEditionProvider)) {
+          await showProUnlockSheet(context);
+        }
       case Err(failure: PersistWriteFailed()):
       case Err(failure: PersistDecodeFailed()):
         setState(() => _statusError = l10n.persistActionFailed);

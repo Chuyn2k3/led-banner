@@ -95,6 +95,9 @@ class _StudioScreenState extends ConsumerState<StudioScreen> {
         bannerSessionProvider.select((c) => c.isBeatReactive),
         (prev, next) {
           if (prev != next) {
+            if (next && ref.read(isFreeOnlyEditionProvider)) {
+              return;
+            }
             unawaited(_beatNotifier.setEnabled(next));
           }
         },
@@ -120,6 +123,7 @@ class _StudioScreenState extends ConsumerState<StudioScreen> {
         ref.watch(entitlementProvider.select((e) => e.isLifetimePro));
     final isDebugPro = ref.watch(debugUnlockAllProProvider);
     final isMonetizationEnabled = ref.watch(isMonetizationEnabledProvider);
+    final isFreeOnlyEdition = ref.watch(isFreeOnlyEditionProvider);
     final isPro = ref.watch(isProEntitledProvider);
     final notifier = ref.read(bannerSessionProvider.notifier);
     final syncTiming = syncSummary.isCalibrated
@@ -143,6 +147,7 @@ class _StudioScreenState extends ConsumerState<StudioScreen> {
         isLifetimePro: isLifetimePro,
         isDebugPro: isDebugPro,
         isMonetizationEnabled: isMonetizationEnabled,
+        isFreeOnlyEdition: isFreeOnlyEdition,
         textController: _textController,
         onTextChanged: notifier.updateActiveCueText,
         onClearText: () {
@@ -184,6 +189,7 @@ class _StudioScrollBody extends StatelessWidget {
     required this.isLifetimePro,
     required this.isDebugPro,
     required this.isMonetizationEnabled,
+    required this.isFreeOnlyEdition,
     required this.textController,
     required this.onTextChanged,
     required this.onClearText,
@@ -210,6 +216,7 @@ class _StudioScrollBody extends StatelessWidget {
   final bool isLifetimePro;
   final bool isDebugPro;
   final bool isMonetizationEnabled;
+  final bool isFreeOnlyEdition;
   final TextEditingController textController;
   final ValueChanged<String> onTextChanged;
   final VoidCallback onClearText;
@@ -242,6 +249,7 @@ class _StudioScrollBody extends StatelessWidget {
                   isLifetimePro: isLifetimePro,
                   isDebugPro: isDebugPro,
                   isMonetizationEnabled: isMonetizationEnabled,
+                  isFreeOnlyEdition: isFreeOnlyEdition,
                   onOpenPresets: onOpenPresets,
                   onOpenExport: onOpenExport,
                   onOpenPro: onOpenPro,
@@ -265,11 +273,13 @@ class _StudioScrollBody extends StatelessWidget {
                   distancePreset: config.distancePreset,
                   isBeatActive: config.isBeatReactive,
                   isMirrorActive: config.isMirrored,
+                  showBeatToggle: !isFreeOnlyEdition,
                   onCycleDistance: onCycleDistance,
                   onToggleBeat: onToggleBeat,
                   onToggleMirror: onToggleMirror,
                 ),
-                if (config.isBeatReactive &&
+                if (!isFreeOnlyEdition &&
+                    config.isBeatReactive &&
                     beatMode == BeatMode.tapTempoFallback) ...[
                   const SizedBox(height: StudioTokens.spaceSm),
                   BeatFallbackBar(
@@ -301,6 +311,7 @@ class _StudioHeader extends StatelessWidget {
     required this.isLifetimePro,
     required this.isDebugPro,
     required this.isMonetizationEnabled,
+    required this.isFreeOnlyEdition,
     required this.onOpenPresets,
     required this.onOpenExport,
     required this.onOpenPro,
@@ -312,6 +323,7 @@ class _StudioHeader extends StatelessWidget {
   final bool isLifetimePro;
   final bool isDebugPro;
   final bool isMonetizationEnabled;
+  final bool isFreeOnlyEdition;
   final VoidCallback onOpenPresets;
   final VoidCallback onOpenExport;
   final VoidCallback onOpenPro;
@@ -374,18 +386,19 @@ class _StudioHeader extends StatelessWidget {
                 tooltip: l10n.exportAction,
                 onPressed: onOpenExport,
               ),
-              _HeaderPill(
-                label: proLabel,
-                leadingIcon: CupertinoIcons.bolt_fill,
-                textColor: isPro ? theme.accentProFg : theme.accentPro,
-                fillColor: isPro ? theme.accentPro : theme.accentProTint,
-                borderColor: theme.accentPro,
-                shadows: isPro
-                    ? StudioTokens.proGlowShadows
-                    : StudioTokens.cardElevationShadows,
-                fontWeight: FontWeight.w800,
-                onTap: onOpenPro,
-              ),
+              if (!isFreeOnlyEdition)
+                _HeaderPill(
+                  label: proLabel,
+                  leadingIcon: CupertinoIcons.bolt_fill,
+                  textColor: isPro ? theme.accentProFg : theme.accentPro,
+                  fillColor: isPro ? theme.accentPro : theme.accentProTint,
+                  borderColor: theme.accentPro,
+                  shadows: isPro
+                      ? StudioTokens.proGlowShadows
+                      : StudioTokens.cardElevationShadows,
+                  fontWeight: FontWeight.w800,
+                  onTap: onOpenPro,
+                ),
             ],
           ),
         ],

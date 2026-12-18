@@ -13,6 +13,7 @@ class StudioQuickStrip extends StatelessWidget {
     required this.onCycleDistance,
     required this.onToggleBeat,
     required this.onToggleMirror,
+    this.showBeatToggle = true,
     super.key,
   });
 
@@ -22,6 +23,7 @@ class StudioQuickStrip extends StatelessWidget {
   final VoidCallback onCycleDistance;
   final VoidCallback onToggleBeat;
   final VoidCallback onToggleMirror;
+  final bool showBeatToggle;
 
   @override
   Widget build(BuildContext context) {
@@ -43,12 +45,13 @@ class StudioQuickStrip extends StatelessWidget {
           isSelected: true,
           onTap: onCycleDistance,
         ),
-        _QuickPill(
-          icon: CupertinoIcons.waveform,
-          label: l10n.beatToggle,
-          isSelected: isBeatActive,
-          onTap: onToggleBeat,
-        ),
+        if (showBeatToggle)
+          _QuickPill(
+            icon: CupertinoIcons.waveform,
+            label: l10n.beatToggle,
+            isSelected: isBeatActive,
+            onTap: onToggleBeat,
+          ),
         _QuickPill(
           icon: CupertinoIcons.arrow_left_right,
           label: l10n.mirrorToggle,
